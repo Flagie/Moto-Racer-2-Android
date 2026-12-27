@@ -82,9 +82,10 @@ static inline u16 tile_mask(int t0, int t1)
 static void mark_raw(nr_gpu_replay_state *st, int x0, int y0, int x1, int y1)
 {
     int tx0 = x0 >> 6, tx1 = (x1 - 1) >> 6;
-    int ty0 = y0 >> 5, ty1 = (y1 - 1) >> 5, ty;
+    int ty0 = y0 >> 5, ty1 = (y1 - 1) >> 5, ty, y;
     u16 xm = tile_mask(tx0, tx1);
     for (ty = ty0; ty <= ty1; ty++) st->dirty_rows[ty] |= xm;
+    for (y = y0; y < y1; y++) st->dirty_y[y] |= xm;
     st->dirty = true;
 }
 
@@ -125,6 +126,18 @@ static bool hits_x(const nr_gpu_replay_state *st, int x0, int y0, int x1, int y1
     return hits_raw(st, ax0, y0, 1024, y1) || hits_raw(st, 0, y0, ax0 + w - 1024, y1);
 }
 
+static bool hits_clut_row(const nr_gpu_replay_state *st, int x0, int y, int x1)
+{
+    int w, ax0, ay = y & 511;
+    u16 row = st->dirty_y[ay];
+    if (!st->dirty || !row || x0 >= x1) return false;
+    w = x1 - x0;
+    if (w >= 1024) return true;
+    ax0 = x0 & 1023;
+    if (ax0 + w <= 1024) return (row & tile_mask(ax0 >> 6, (ax0 + w - 1) >> 6)) != 0;
+    return (row & tile_mask(ax0 >> 6, 15)) != 0 || (row & tile_mask(0, (ax0 + w - 1025) >> 6)) != 0;
+}
+
 static bool hits(const nr_gpu_replay_state *st, int x0, int y0, int x1, int y1)
 {
     int h = y1 - y0, ay0;
@@ -163,7 +176,9 @@ static void refresh_raw(nr_gpu_replay_state *st, const nr_gpu_ops *ops, int x0, 
     nr_replay_copy_pixels += (u64)((max_tx + 1 - min_tx) << 6) * (u64)((max_ty + 1 - min_ty) << 5);
     {
         u16 cm = (u16)~tile_mask(min_tx, max_tx);
+        int y;
         for (ty = min_ty; ty <= max_ty; ty++) st->dirty_rows[ty] &= cm;
+        for (y = (min_ty << 5); y < ((max_ty + 1) << 5); y++) st->dirty_y[y] &= cm;
     }
 }
 
@@ -401,7 +416,7 @@ void nr_gpu_replay(nr_gpu_replay_state *st, const nr_rlist *l, const nr_gfx_sett
                     ty0 = c->tp_y; ty1 = c->tp_y + 256;
                 }
                 if (hits(st, tx0, ty0, tx1, ty1)) { u64 _c = nr_replay_copies; refresh_rect(st, ops, tx0, ty0, tx1, ty1); nr_replay_copy_tex += nr_replay_copies - _c; }
-                if (c->tp_mode < 2 && hits(st, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16), c->clut_y + 1))
+                if (c->tp_mode < 2 && hits_clut_row(st, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16)))
                     { u64 _c = nr_replay_copies; refresh_rect(st, ops, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16), c->clut_y + 1); nr_replay_copy_clut += nr_replay_copies - _c; }
             }
             prim_bounds(c, &x0, &y0, &x1, &y1);

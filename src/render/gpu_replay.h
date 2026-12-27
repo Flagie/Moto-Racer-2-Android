@@ -60,6 +60,8 @@ typedef struct {
     int batch_mode;
     /* 16x16 grid of 64x32 native VRAM tiles written since the read copy was refreshed */
     u16 dirty_rows[16];
+    /* exact-row 64-px column mask for CLUT hits (avoids 32-row false positives) */
+    u16 dirty_y[512];
     bool dirty;
     u32 *tmp;
     size_t tmp_cap;
