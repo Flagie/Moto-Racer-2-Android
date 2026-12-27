@@ -51,10 +51,19 @@ u64 nr_replay_opaque_draws, nr_replay_semi_tex_draws;
 static void flush(nr_gpu_replay_state *st, const nr_gpu_ops *ops)
 {
     if (st->n > 0) {
-        ops->draw(ops->ctx, st->v, st->n, st->batch_semi ? 1 : 0, st->batch_mode, st->scissor);
-        st->draws++;
-        nr_replay_draws++;
-        nr_replay_opaque_draws++;
+        if (st->batch_semi_tex) {
+            /* opaque texels first, then the semi-transparent ones with blending */
+            ops->draw(ops->ctx, st->v, st->n, 0, st->batch_mode, st->scissor);
+            ops->draw(ops->ctx, st->v, st->n, 1, st->batch_mode, st->scissor);
+            st->draws += 2;
+            nr_replay_draws += 2;
+            nr_replay_semi_tex_draws += 2;
+        } else {
+            ops->draw(ops->ctx, st->v, st->n, st->batch_semi ? 1 : 0, st->batch_mode, st->scissor);
+            st->draws++;
+            nr_replay_draws++;
+            nr_replay_opaque_draws++;
+        }
     }
     st->n = 0;
 }
@@ -282,29 +291,34 @@ static void emit_prim(nr_gpu_replay_state *st, const nr_rcmd *c, const nr_gfx_se
     }
     if (c->flags & RF_SEMI) {
         if (c->flags & RF_TEXTURED) {
-            /* opaque texels first, then the semi-transparent ones with blending */
-            flush(st, ops);
-            ops->draw(ops->ctx, tri, nv, 0, c->semi_mode, sc);
-            ops->draw(ops->ctx, tri, nv, 1, c->semi_mode, sc);
-            st->draws += 2;
-            nr_replay_draws += 2;
-            nr_replay_semi_tex_draws += 2;
-        } else {
+            /* batch consecutive semi-transparent textured prims with matching mode & scissor */
             nr_gvtx *o;
-            if (st->n > 0 && (!st->batch_semi || st->batch_mode != c->semi_mode || memcmp(sc, st->scissor, sizeof(sc)) != 0))
+            if (st->n > 0 && (!st->batch_semi_tex || st->batch_mode != c->semi_mode || memcmp(sc, st->scissor, sizeof(sc)) != 0))
                 flush(st, ops);
             memcpy(st->scissor, sc, sizeof(sc));
             st->batch_semi = true;
+            st->batch_semi_tex = true;
+            st->batch_mode = c->semi_mode;
+            o = grow(st, nv);
+            if (o) memcpy(o, tri, sizeof(nr_gvtx) * (size_t)nv);
+        } else {
+            nr_gvtx *o;
+            if (st->n > 0 && (st->batch_semi_tex || !st->batch_semi || st->batch_mode != c->semi_mode || memcmp(sc, st->scissor, sizeof(sc)) != 0))
+                flush(st, ops);
+            memcpy(st->scissor, sc, sizeof(sc));
+            st->batch_semi = true;
+            st->batch_semi_tex = false;
             st->batch_mode = c->semi_mode;
             o = grow(st, nv);
             if (o) memcpy(o, tri, sizeof(nr_gvtx) * (size_t)nv);
         }
     } else {
         nr_gvtx *o;
-        if (st->n > 0 && (st->batch_semi || memcmp(sc, st->scissor, sizeof(sc)) != 0))
+        if (st->n > 0 && (st->batch_semi_tex || st->batch_semi || memcmp(sc, st->scissor, sizeof(sc)) != 0))
             flush(st, ops);
         memcpy(st->scissor, sc, sizeof(sc));
         st->batch_semi = false;
+        st->batch_semi_tex = false;
         st->batch_mode = 0;
         o = grow(st, nv);
         if (o) memcpy(o, tri, sizeof(nr_gvtx) * (size_t)nv);

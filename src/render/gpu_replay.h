@@ -54,6 +54,7 @@ typedef struct {
     int scissor[4];
     bool any;
     bool batch_semi;
+    bool batch_semi_tex;
     int batch_mode;
     /* 16x16 grid of 64x32 native VRAM tiles written since the read copy was refreshed */
     u16 dirty_rows[16];
