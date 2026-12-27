@@ -1,5 +1,8 @@
 #include "video.h"
 
+float nr_video_wide_ar;
+bool nr_video_stretch;
+
 void nr_video_dest_rect(const nr_gfx_settings *s, int win_w, int win_h, int pic_w, int pic_h,
                         int native_w, int native_h, int *x, int *y, int *w, int *h)
 {
@@ -27,6 +30,13 @@ void nr_video_frame_rect(const nr_gfx_settings *s, const nr_vpresent *p, int win
                          int *x, int *y, int *w, int *h)
 {
     nr_gfx_settings t = *s;
+    if (nr_video_stretch) { *x = 0; *y = 0; *w = win_w; *h = win_h; return; }
+    if (nr_video_wide_ar > 0.0f && !p->pillarbox && t.aspect == GFX_AR_16_9) {
+        int dw = win_w, dh = (int)((float)win_w / nr_video_wide_ar);
+        if (dh > win_h) { dh = win_h; dw = (int)((float)win_h * nr_video_wide_ar); }
+        *w = dw; *h = dh; *x = (win_w - dw) / 2; *y = (win_h - dh) / 2;
+        return;
+    }
     if (p->pillarbox && t.aspect == GFX_AR_16_9) t.aspect = GFX_AR_4_3;
     nr_video_dest_rect(&t, win_w, win_h, pic_w, pic_h, p->native_w, p->native_h, x, y, w, h);
 }

@@ -344,6 +344,13 @@ static GLuint compile(glb *d, GLenum type, const char *a, const char *b, char *e
     const char *src[2] = { a, b ? b : "" };
     GLuint s = GL.CreateShader(type);
     GLint ok = 0;
+#ifdef NR_GLES
+    /* OpenGL ES 3.0: same GLSL, different header */
+    if (!strncmp(a, "#version 330 core\n", 18)) {
+        src[0] = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
+        src[1] = a + 18;
+    }
+#endif
     GL.ShaderSource(s, 2, src, NULL);
     GL.CompileShader(s);
     GL.GetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -479,8 +486,13 @@ static bool gl_init(nr_vbackend *b, void *window, const nr_gfx_settings *s, char
     d->win = (SDL_Window *)window;
     d->cur_prog = -1;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+#ifdef NR_GLES
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
     d->ctx = SDL_GL_CreateContext(d->win);
     if (!d->ctx) { snprintf(err, n, "OpenGL 3.3 core context: %s", SDL_GetError()); return false; }
     SDL_GL_MakeCurrent(d->win, d->ctx);

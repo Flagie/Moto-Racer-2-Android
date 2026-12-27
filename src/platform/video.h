@@ -58,6 +58,10 @@ struct nr_vbackend {
 };
 
 /* destination rectangle of the picture inside the window */
+/* set by frontends with their own screen ratios (Android); 0/false = off */
+extern float nr_video_wide_ar;
+extern bool nr_video_stretch;
+
 void nr_video_dest_rect(const nr_gfx_settings *s, int win_w, int win_h, int pic_w, int pic_h,
                         int native_w, int native_h, int *x, int *y, int *w, int *h);
 /* the same for a presented frame: a 2D-only frame in widescreen keeps 4:3 */

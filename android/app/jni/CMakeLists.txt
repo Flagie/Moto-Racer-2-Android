@@ -19,4 +19,11 @@ if(ANDROID)
 else()
   add_executable(main android_main.c)
 endif()
+# Renderer GPU (OpenGL ES 3), dipakai ulang dari frontend PC
+set(NR_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
+target_sources(main PRIVATE
+  ${NR_ROOT}/src/platform/sdl2/vb_opengl.c ${NR_ROOT}/src/platform/video.c
+  ${NR_ROOT}/src/ui/canvas.c ${NR_ROOT}/src/ui/font8x8.c)
+target_include_directories(main PRIVATE ${NR_ROOT}/src)
+target_compile_definitions(main PRIVATE NR_SDL3 NR_GLES)
 target_link_libraries(main nrcore SDL3::SDL3)
