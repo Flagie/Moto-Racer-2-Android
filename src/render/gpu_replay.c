@@ -46,6 +46,7 @@ static nr_gvtx *grow(nr_gpu_replay_state *st, int n)
 }
 
 u64 nr_replay_draws, nr_replay_copies, nr_replay_copy_pixels;
+u64 nr_replay_opaque_draws, nr_replay_semi_tex_draws;
 
 static void flush(nr_gpu_replay_state *st, const nr_gpu_ops *ops)
 {
@@ -53,6 +54,7 @@ static void flush(nr_gpu_replay_state *st, const nr_gpu_ops *ops)
         ops->draw(ops->ctx, st->v, st->n, st->batch_semi ? 1 : 0, st->batch_mode, st->scissor);
         st->draws++;
         nr_replay_draws++;
+        nr_replay_opaque_draws++;
     }
     st->n = 0;
 }
@@ -286,6 +288,7 @@ static void emit_prim(nr_gpu_replay_state *st, const nr_rcmd *c, const nr_gfx_se
             ops->draw(ops->ctx, tri, nv, 1, c->semi_mode, sc);
             st->draws += 2;
             nr_replay_draws += 2;
+            nr_replay_semi_tex_draws += 2;
         } else {
             nr_gvtx *o;
             if (st->n > 0 && (!st->batch_semi || st->batch_mode != c->semi_mode || memcmp(sc, st->scissor, sizeof(sc)) != 0))

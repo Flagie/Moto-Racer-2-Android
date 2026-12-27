@@ -46,6 +46,7 @@ typedef struct {
 /* counters for the performance log, summed until the reader clears them:
  * draw calls, read-copy updates and the native pixels those updates cover */
 extern u64 nr_replay_draws, nr_replay_copies, nr_replay_copy_pixels;
+extern u64 nr_replay_opaque_draws, nr_replay_semi_tex_draws;
 
 typedef struct {
     nr_gvtx *v;
