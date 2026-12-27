@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #ifdef __ANDROID__
 #include <jni.h>
+#include <dlfcn.h>
+#include <unistd.h>
+#include <sys/types.h>
 #endif
 #include "app/app.h"
 #include "common/prof.h"
@@ -50,6 +53,51 @@ static void stat_add(stat_ns *s, Uint64 v) { s->sum += v; if (v > s->max) s->max
 #ifdef __ANDROID__
 /* tombol sentuh digambar di Java (RumbleTouchOverlay); bit aktif-rendah */
 static SDL_AtomicInt touch_mask;
+
+/* Android Performance Hint API (ADPF, API 31+), dimuat dinamis agar tetap jalan di API lama */
+typedef struct APerformanceHintManager APerformanceHintManager;
+typedef struct APerformanceHintSession APerformanceHintSession;
+typedef APerformanceHintManager *(*pfn_adpf_getManager)(void);
+typedef APerformanceHintSession *(*pfn_adpf_createSession)(APerformanceHintManager *, const int32_t *, size_t, int64_t);
+typedef int (*pfn_adpf_report)(APerformanceHintSession *, int64_t);
+typedef void (*pfn_adpf_close)(APerformanceHintSession *);
+
+static struct {
+    APerformanceHintSession *session;
+    pfn_adpf_report report;
+    pfn_adpf_close close;
+} adpf;
+
+static void adpf_init(int64_t target_ns)
+{
+    void *lib = dlopen("libandroid.so", RTLD_LAZY);
+    pfn_adpf_getManager get_mgr;
+    pfn_adpf_createSession create;
+    APerformanceHintManager *mgr;
+    int32_t tid;
+    if (!lib) return;
+    get_mgr = (pfn_adpf_getManager)dlsym(lib, "APerformanceHint_getManager");
+    create = (pfn_adpf_createSession)dlsym(lib, "APerformanceHint_createSession");
+    adpf.report = (pfn_adpf_report)dlsym(lib, "APerformanceHint_reportActualWorkDuration");
+    adpf.close = (pfn_adpf_close)dlsym(lib, "APerformanceHint_closeSession");
+    if (!get_mgr || !create || !adpf.report) return;
+    mgr = get_mgr();
+    if (!mgr) return;
+    tid = (int32_t)gettid();
+    adpf.session = create(mgr, &tid, 1, target_ns);
+    if (adpf.session) NR_INFO("perf", "ADPF performance hint session aktif (target %.2f ms)", (double)target_ns / 1e6);
+}
+
+static void adpf_report(Uint64 work_ns)
+{
+    if (adpf.session && adpf.report && work_ns > 0) adpf.report(adpf.session, (int64_t)work_ns);
+}
+
+static void adpf_shutdown(void)
+{
+    if (adpf.session && adpf.close) adpf.close(adpf.session);
+    adpf.session = NULL;
+}
 
 JNIEXPORT void JNICALL
 Java_org_libsdl_app_GameActivity_nativeTouchInput(JNIEnv *env, jclass cls, jint mask, jint x, jint y)
@@ -258,9 +306,7 @@ int main(int argc, char **argv)
     SDL_SetWindowFullscreen(win, true); /* pulihkan setelah pemilih file */
     SDL_snprintf(logf, sizeof(logf), "%s/nrengine.log", home);
     nr_paths_init();
-    /* log ke file hanya kalau Log debug = On di launcher */
-    for (i = 1; i < argc; i++)
-        if (!SDL_strcmp(argv[i], "--log")) nr_log_set_file(logf);
+    nr_log_set_file(logf);
     NR_INFO("render", "display API: %s", SDL_GetRendererName(ren));
     nr_options_default(&a.opt);
     args[0] = "nrengine"; args[1] = disc;
@@ -268,7 +314,6 @@ int main(int argc, char **argv)
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
         else if (!SDL_strcmp(argv[i], "--gpu")) gpu = true;
-        else if (!SDL_strcmp(argv[i], "--log")) continue; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--present") && i + 1 < argc) i++; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--wide-aspect") && i + 1 < argc) {
             int n = SDL_atoi(argv[++i]);
@@ -413,6 +458,11 @@ int main(int argc, char **argv)
         now = SDL_GetTicksNS();
         {
             Uint64 work = (t1 - t0) + (now - t2);
+#ifdef __ANDROID__
+            static bool adpf_tried;
+            if (!adpf_tried) { adpf_tried = true; adpf_init((int64_t)step); }
+            adpf_report(work);
+#endif
             stat_add(&st.emu, t1 - t0);
             stat_add(&st.img, t3 - t2);
             stat_add(&st.pres, now - t3);
@@ -469,6 +519,9 @@ int main(int argc, char **argv)
         if (now < next) SDL_DelayNS(next - now);
         else if (now - next > 2 * step) next = now; /* telat lebih dari 2 frame: jangan dikejar */
     }
+#ifdef __ANDROID__
+    adpf_shutdown();
+#endif
     if (au) SDL_DestroyAudioStream(au);
     if (gpu) { vb.shutdown(&vb); nr_canvas_free(&cv); }
     nr_app_shutdown(&a);
