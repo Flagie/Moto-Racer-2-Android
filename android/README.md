@@ -3,38 +3,27 @@
 Android port of the NR Engine. No game data is included: you need your own
 NASCAR Rumble (USA, SLUS-01068) disc image (`.bin`).
 
-## What you need
-- A Windows PC with internet access
-- An arm64 Android phone, Android 9 or newer
+Requires an arm64 phone with Android 9 or newer.
 
 ## 1. Install the tools (once)
-1. Install [Android Studio](https://developer.android.com/studio) and finish
-   the first-run setup wizard.
-2. Open **More Actions > SDK Manager > SDK Tools** and tick
-   **Show Package Details**.
-3. Select these, then click **Apply** and accept the licenses:
-   - NDK (Side by side): **27.2.12479018**
-   - CMake: **3.22.1**
-   - Android SDK Platform-Tools
+1. Install [Android Studio](https://developer.android.com/studio).
+2. In **SDK Manager > SDK Tools**, tick **Show Package Details** and install
+   **NDK 27.2.12479018** and **CMake 3.22.1**.
 
 ## 2. Build
-1. On this repository's GitHub page: **Code > Download ZIP**, then extract it.
-2. Open the extracted `android` folder, click the address bar, type
-   `powershell` and press Enter.
-3. Run:
+1. Download this **whole repository** (Code > Download ZIP) and extract it.
+   The engine source outside the `android` folder is needed.
+2. In Android Studio choose **Open** and select the `android` folder.
+3. Wait for the Gradle sync (needs internet; SDL3 is downloaded automatically).
+4. **Build > Build APK(s)**, or press **Run** with your phone connected.
 
-       powershell -ExecutionPolicy Bypass -File .\build.ps1
+The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`.
 
-The first build takes a while. The result is `NascarRumble.apk` in the same
-folder. If it fails, open an issue and attach `build-log.txt`.
-
-## 3. Install and play
-- With USB debugging on and the phone connected, the script installs the APK
-  for you. (Enable it: Settings > About phone > tap **Build number** 7 times,
-  then Developer options > **USB debugging**.)
-- Otherwise copy the APK to the phone and open it.
+## 3. Play
+- Press **Run** in Android Studio, or copy the APK to the phone and open it.
 - On first launch, choose your `.bin` file. It is copied once into the app.
 
 Uninstalling the app also deletes your saves.
 
 Android port by Flagie. Engine by ChromusMaster, MIT License.
+SDL3 and its Android project template: zlib License, see `LICENSE-SDL.txt`.
