@@ -2,9 +2,16 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <stdlib.h>
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
 #include "app/app.h"
 #include "common/paths.h"
 #include "render/rlist.h"
+
+extern int nr_ws_num, nr_ws_den; /* src/psx/gpu.c */
+static float wide_ar = 16.0f / 9.0f;
+static bool stretch;
 
 #define FPS (53693175.0 / (3413.0 * 263.0))
 
@@ -20,6 +27,17 @@ static const button B[] = {
 };
 #define NB ((int)SDL_arraysize(B))
 
+#ifdef __ANDROID__
+/* tombol sentuh digambar di Java (RumbleTouchOverlay); bit aktif-rendah */
+static SDL_AtomicInt touch_mask;
+
+JNIEXPORT void JNICALL
+Java_org_libsdl_app_GameActivity_nativeTouchInput(JNIEnv *env, jclass cls, jint mask, jint x, jint y)
+{
+    (void)env; (void)cls; (void)x; (void)y;
+    SDL_SetAtomicInt(&touch_mask, ~mask & 0xFFFF);
+}
+#else
 static u16 read_touch(int w, int h)
 {
     u16 m = 0;
@@ -38,6 +56,7 @@ static u16 read_touch(int w, int h)
     SDL_free(dev);
     return m;
 }
+#endif
 
 static u16 read_gamepad(SDL_Gamepad *g)
 {
@@ -71,11 +90,13 @@ static void draw(SDL_Renderer *ren, SDL_Texture *tex, int pw, int ph, bool wide,
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     /* 3D balapan 16:9; menu dan video tetap 4:3 supaya tidak gepeng */
-    float ar = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
+    float ar = wide ? wide_ar : 4.0f / 3.0f;
     dst.h = (float)h; dst.w = h * ar;
     if (dst.w > w) { dst.w = (float)w; dst.h = w / ar; }
     dst.x = (w - dst.w) / 2; dst.y = (h - dst.h) / 2;
+    if (stretch) { dst.x = 0; dst.y = 0; dst.w = (float)w; dst.h = (float)h; }
     if (tex) SDL_RenderTexture(ren, tex, &src, &dst);
+#ifndef __ANDROID__
     for (i = 0; i < NB; i++) {
         float s = h * 0.12f, scale = h / 300.0f;
         SDL_FRect r = { B[i].x * w - s / 2, B[i].y * h - s / 2, s, s };
@@ -86,8 +107,12 @@ static void draw(SDL_Renderer *ren, SDL_Texture *tex, int pw, int ph, bool wide,
         SDL_RenderDebugText(ren, B[i].x * w / scale - 4.0f * SDL_strlen(B[i].name), B[i].y * h / scale - 4, B[i].name);
         SDL_SetRenderScale(ren, 1, 1);
     }
-    SDL_SetRenderScale(ren, 3, 3);
-    SDL_RenderDebugTextFormat(ren, w / 6.0f - 24, 2, "%.0f fps", fps);
+#else
+    (void)down; (void)i;
+#endif
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, 200);
+    SDL_SetRenderScale(ren, h / 360.0f, h / 360.0f);
+    SDL_RenderDebugTextFormat(ren, 12, 4, "%.0f FPS", fps); /* pojok kiri atas */
     SDL_SetRenderScale(ren, 1, 1);
     SDL_RenderPresent(ren);
 }
@@ -210,6 +235,12 @@ int main(int argc, char **argv)
     args[0] = "nrengine"; args[1] = disc;
     for (i = 1; i < argc && nargs < 24; i++) {
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
+        else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
+        else if (!SDL_strcmp(argv[i], "--wide-aspect") && i + 1 < argc) {
+            int n = SDL_atoi(argv[++i]);
+            if (n == 20) { nr_ws_num = 3; nr_ws_den = 5; wide_ar = 20.0f / 9.0f; }
+            else if (n == 21) { nr_ws_num = 4; nr_ws_den = 7; wide_ar = 21.0f / 9.0f; }
+        }
         else args[nargs++] = argv[i];
     }
     if (!nr_options_parse(&a.opt, nargs, args) || !nr_app_start(&a)) {
@@ -240,7 +271,11 @@ int main(int argc, char **argv)
             else if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && e.gdevice.which == SDL_GetGamepadID(pad)) { SDL_CloseGamepad(pad); pad = NULL; }
         }
         SDL_GetRenderOutputSize(ren, &w, &h);
+#ifdef __ANDROID__
+        down = (u16)SDL_GetAtomicInt(&touch_mask) | read_gamepad(pad);
+#else
         down = read_touch(w, h) | read_gamepad(pad);
+#endif
         a.pad_pressed[0] = down;
         nr_app_frame(&a);
         /* Android bisa mematikan aplikasi kapan saja: simpan memory card tiap ~2 detik

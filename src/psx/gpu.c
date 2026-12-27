@@ -469,8 +469,10 @@ static void pgxp_line_end(psx_gpu *g, nr_rvtx *o, const vtx *v)
  * centre when the frame is complete, and a frame without 3D (a menu, a
  * movie) is shown at 4:3 instead. Presentation only: the console VRAM keeps
  * what the game drew. */
-#define NR_WS_NUM 3.0f
-#define NR_WS_DEN 4.0f
+/* lebar tampilan bisa diatur frontend: 3/4 = 16:9, 3/5 = 20:9, 4/7 = 21:9 */
+int nr_ws_num = 3, nr_ws_den = 4;
+#define NR_WS_NUM ((float)nr_ws_num)
+#define NR_WS_DEN ((float)nr_ws_den)
 #define NR_WS_MIN_3D 16u /* projected triangles that make a frame 3D */
 #define NR_WS_KEEP_3D 60u /* vblanks without 3D after which a half-covering 2D screen is 2D */
 #define NR_WS_GX 40 /* coarse grid for the share of the screen the 2D covers */
@@ -1225,8 +1227,8 @@ void gpu_record_display(psx *p)
     if (g->pgxp && g->pgxp->widescreen) {
         /* Menus and loading screens place 2D with the GTE too: narrow the
          * projection only while 3D is shown. */
-        p->gte.ws_num = d->pillarbox ? 0 : 3;
-        p->gte.ws_den = d->pillarbox ? 1 : 4;
+        p->gte.ws_num = d->pillarbox ? 0 : nr_ws_num;
+        p->gte.ws_den = d->pillarbox ? 1 : nr_ws_den;
     }
     if (l->overflow) {
         /* the list was truncated: resynchronise with a full VRAM upload */

@@ -7,12 +7,44 @@ import android.view.KeyEvent;
 public class GameActivity extends SDLActivity {
     private android.app.Dialog exitDialog;
 
+    static native void nativeTouchInput(int mask, int stickX, int stickY);
+
+    private RumbleTouchOverlay touch;
+    private final android.os.Handler poll = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable watchPad = new Runnable() {
+        @Override
+        public void run() {
+            boolean pad = false;
+            for (int id : InputDevice.getDeviceIds()) {
+                InputDevice d = InputDevice.getDevice(id);
+                pad |= d != null && !d.isVirtual()
+                        && (d.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
+            }
+            touch.setMenuOnly(pad); // ada gamepad: tombol sentuh disembunyikan
+            poll.postDelayed(this, 1500);
+        }
+    };
+
+    @Override
+    protected void onCreate(android.os.Bundle state) {
+        super.onCreate(state);
+        touch = new RumbleTouchOverlay(this);
+        addContentView(touch, new android.view.ViewGroup.LayoutParams(-1, -1));
+        poll.post(watchPad);
+    }
+
     /** Pilihan di Settings dikirim ke SDL_main sebagai argumen. */
     @Override
     protected String[] getArguments() {
         android.content.SharedPreferences p = getSharedPreferences("gfx", MODE_PRIVATE);
         java.util.List<String> a = new java.util.ArrayList<>();
-        if (p.getInt("wide", 1) == 1) a.add("--widescreen");
+        int aspect = p.getInt("aspect", 2); // 0 = 4:3, 1 = 16:9, 2 = 20:9, 3 = 21:9
+        if (aspect > 0) {
+            a.add("--widescreen");
+            a.add("--wide-aspect");
+            a.add(new String[] { "16", "20", "21" }[aspect - 1]);
+        }
+        if (p.getInt("stretch", 1) == 1) a.add("--stretch");
         a.add("--internal-res");
         a.add(String.valueOf(p.getInt("res", 0) + 1));
         a.add("--filter");
@@ -36,11 +68,12 @@ public class GameActivity extends SDLActivity {
             }
             return true;
         }
-        return super.dispatchKeyEvent(e);
+        return super.dispatchKeyEvent(RumbleGamepadMapping.remap(this, e));
     }
 
     @Override
     protected void onDestroy() {
+        poll.removeCallbacks(watchPad);
         super.onDestroy();
         System.exit(0); // proses :game dimulai bersih setiap kali MAIN
     }

@@ -28,6 +28,9 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); // pakai area kamera juga
+        lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(lp);
         build();
     }
 
@@ -56,25 +59,42 @@ public class LauncherActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private TextView text(LinearLayout root, String s, int size, int color) {
+    private static final int BG = Color.rgb(18, 18, 18), PANEL = Color.rgb(30, 30, 34);
+
+    private TextView label(String s, float size, int color) {
         TextView v = new TextView(this);
         v.setText(s);
         v.setTextSize(size);
         v.setTextColor(color);
-        v.setGravity(Gravity.CENTER);
-        root.addView(v);
         return v;
     }
 
-    private void button(LinearLayout root, String s, boolean primary, Runnable action) {
+    private LinearLayout column() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        return c;
+    }
+
+    private LinearLayout.LayoutParams stacked(int width, int bottom) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width, -2);
+        p.bottomMargin = dp(bottom);
+        return p;
+    }
+
+    private Button button(String s, boolean primary, Runnable action) {
         Button b = new Button(this);
         b.setText(s);
         RumbleUi.slant(b, primary);
         b.setEnabled(!importing);
         b.setOnClickListener(v -> action.run());
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(300), dp(48));
-        p.topMargin = dp(10);
-        root.addView(b, p);
+        return b;
+    }
+
+    private void menu(LinearLayout page, String s, boolean primary, Runnable action) {
+        Button b = button(s, primary, action);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        if (primary) b.setTextSize(24);
+        page.addView(b, stacked(dp(320), 10));
     }
 
     private View checker() {
@@ -92,16 +112,19 @@ public class LauncherActivity extends Activity {
         };
     }
 
-    private void show(LinearLayout body) {
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(Color.rgb(30, 30, 34));
-        page.addView(checker(), new LinearLayout.LayoutParams(-1, dp(14)));
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(body);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    private void show(View body) {
+        LinearLayout page = column();
+        page.setBackgroundColor(BG);
+        page.addView(checker(), new LinearLayout.LayoutParams(-1, dp(12)));
+        page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(page);
+    }
+
+    private android.widget.ScrollView scroll(View child) {
+        android.widget.ScrollView v = new android.widget.ScrollView(this);
+        v.setFillViewport(true);
+        v.addView(child);
+        return v;
     }
 
     private String version() {
@@ -112,79 +135,111 @@ public class LauncherActivity extends Activity {
         }
     }
 
-    private Button small(LinearLayout row, String s, boolean on, int width, Runnable action) {
-        Button b = new Button(this);
-        b.setText(s);
-        RumbleUi.slant(b, on);
-        b.setOnClickListener(v -> action.run());
-        row.addView(b, new LinearLayout.LayoutParams(dp(width), dp(42)));
-        return b;
-    }
-
-    private LinearLayout row(LinearLayout root, String label) {
+    /** Satu baris membulat: nama di kiri, kontrol di kanan. */
+    private LinearLayout row(LinearLayout rows, String name) {
         LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER);
-        TextView v = new TextView(this);
-        v.setText(label);
-        v.setTextColor(Color.WHITE);
-        r.addView(v, new LinearLayout.LayoutParams(dp(170), -2));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = dp(8);
-        root.addView(r, p);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(52));
+        r.setPadding(dp(18), dp(2), dp(8), dp(2));
+        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+        shape.setColor(PANEL);
+        shape.setCornerRadius(dp(8));
+        r.setBackground(shape);
+        r.addView(label(name, 16, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1));
+        rows.addView(r, stacked(-1, 6));
         return r;
     }
 
-    private void option(LinearLayout root, String label, String key, int def, String... values) {
+    private void action(LinearLayout rows, String name, String text, Runnable run) {
+        row(rows, name).addView(button(text, false, run), new LinearLayout.LayoutParams(dp(216), -2));
+    }
+
+    private Button arrow(String symbol, Runnable run) {
+        Button b = new Button(this);
+        b.setText(symbol);
+        b.setTextSize(26);
+        b.setTextColor(RumbleUi.ACCENT);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        b.setPadding(0, 0, 0, 0);
+        b.setOnClickListener(v -> run.run());
+        return b;
+    }
+
+    private void option(LinearLayout rows, String name, String key, int def, String... values) {
         android.content.SharedPreferences p = getSharedPreferences("gfx", MODE_PRIVATE);
         int now = p.getInt(key, def);
-        LinearLayout r = row(root, label);
-        small(r, "‹", false, 56, () -> {
+        LinearLayout r = row(rows, name);
+        r.addView(arrow("‹", () -> {
             p.edit().putInt(key, (now + values.length - 1) % values.length).commit();
             build();
-        });
-        TextView v = new TextView(this);
-        v.setText(values[now]);
-        v.setTextColor(RumbleUi.ACCENT);
+        }), new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView v = label(values[now], 16, Color.WHITE);
         v.setGravity(Gravity.CENTER);
         r.addView(v, new LinearLayout.LayoutParams(dp(120), -2));
-        small(r, "›", false, 56, () -> {
+        r.addView(arrow("›", () -> {
             p.edit().putInt(key, (now + 1) % values.length).commit();
             build();
-        });
+        }), new LinearLayout.LayoutParams(dp(48), dp(48)));
     }
 
     private void buildSettings() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER_HORIZONTAL);
-        root.setPadding(0, dp(8), 0, dp(12));
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setGravity(Gravity.CENTER);
-        small(tabs, t("‹ Back", "‹ Kembali"), false, 130, () -> { settings = false; build(); });
-        String[] names = { t("Display", "Tampilan"), t("Picture", "Gambar"), t("Data", "Data") };
+        LinearLayout page = column();
+        page.setPadding(dp(48), dp(10), dp(48), dp(10));
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label(t("SETTINGS", "PENGATURAN"), 22, RumbleUi.ACCENT);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD_ITALIC);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(button(t("‹ Back", "‹ Kembali"), false, () -> { settings = false; build(); }));
+        page.addView(header, stacked(-1, 8));
+
+        LinearLayout tabs = column(), rows = column();
+        String[] names = { t("Display", "Tampilan"), t("Graphics", "Grafis"), t("Controls", "Kontrol"), "Data" };
         for (int i = 0; i < names.length; i++) {
             final int n = i;
-            small(tabs, names[i], tab == i, 130, () -> { tab = n; build(); });
+            Button b = button(names[i], tab == i, () -> { tab = n; build(); });
+            b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            tabs.addView(b, stacked(-1, 6));
         }
-        root.addView(tabs);
         String off = t("Off", "Mati"), on = t("On", "Nyala");
         if (tab == 0) {
-            option(root, t("Internal resolution", "Resolusi internal"), "res", 0, "1x", "2x", "3x", "4x");
-            option(root, "Widescreen 16:9", "wide", 1, off, on);
-            option(root, t("Smooth scaling", "Gambar halus"), "smooth", 1, off, on);
+            action(rows, t("Language", "Bahasa"), t("English", "Indonesia"), () -> {
+                RumbleUi.setIndonesian(this, !RumbleUi.indonesian(this));
+                build();
+            });
+            option(rows, t("Resolution", "Resolusi"), "res", 0, "1x", "2x", "3x", "4x");
+            option(rows, t("Aspect ratio", "Rasio layar"), "aspect", 2, "4:3", "16:9", "20:9", "21:9");
+            option(rows, t("Stretch to screen", "Stretch penuh"), "stretch", 1, off, on);
+            option(rows, t("Smooth scaling", "Gambar halus"), "smooth", 1, off, on);
         } else if (tab == 1) {
-            option(root, t("Texture filter", "Filter tekstur"), "filter", 0, off, "1", "2");
-            option(root, "Anti-aliasing", "aa", 0, off, "2x", "4x");
-            option(root, "PGXP", "pgxp", 0, off, on);
-            option(root, "True color", "color", 0, off, on);
-            option(root, "Dithering", "dither", 1, off, on);
+            option(rows, t("Texture filter", "Filter tekstur"), "filter", 0, off, "1", "2");
+            option(rows, "Anti-aliasing", "aa", 0, off, "2x", "4x");
+            option(rows, "PGXP", "pgxp", 0, off, on);
+            option(rows, "True color", "color", 0, off, on);
+            option(rows, "Dithering", "dither", 1, off, on);
+        } else if (tab == 2) {
+            action(rows, t("Gamepad mapping", "Mapping gamepad"), t("Set", "Atur"),
+                    () -> RumbleGamepadMapping.show(this));
+            String[] levels = { off, t("Light", "Ringan"), t("Medium", "Sedang"), t("Strong", "Kuat") };
+            int now = RumbleTouchOverlay.hapticLevel(this);
+            action(rows, t("Button vibration", "Getar tombol"), levels[now], () -> {
+                RumbleTouchOverlay.setHapticLevel(this, (now + 1) % levels.length);
+                RumbleTouchOverlay.buzz(this);
+                build();
+            });
         } else {
-            LinearLayout r = row(root, t("Save game", "Save game"));
-            small(r, t("Export", "Ekspor"), false, 130, () -> create(SAVE_OUT, "memcard1.mcd"));
-            small(r, t("Import", "Impor"), false, 130, this::confirmImport);
-            small(row(root, "Debug log"), t("Save", "Simpan"), false, 130, () -> create(LOG_OUT, "nrengine.log"));
+            action(rows, "Save game", t("Export", "Ekspor"), () -> create(SAVE_OUT, "memcard1.mcd"));
+            action(rows, "Save game", t("Import", "Impor"), this::confirmImport);
+            action(rows, "Disc image", t("Replace", "Ganti"), this::pick);
+            action(rows, t("Debug log", "Log debug"), t("Save", "Simpan"), () -> create(LOG_OUT, "nrengine.log"));
         }
-        show(root);
+        LinearLayout body = new LinearLayout(this);
+        body.addView(scroll(tabs), new LinearLayout.LayoutParams(dp(170), -1));
+        LinearLayout.LayoutParams content = new LinearLayout.LayoutParams(0, -1, 1);
+        content.leftMargin = dp(16);
+        body.addView(scroll(rows), content);
+        page.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+        show(page);
     }
 
     private void create(int request, String name) {
@@ -258,28 +313,53 @@ public class LauncherActivity extends Activity {
 
     private void build() {
         if (settings) { buildSettings(); return; }
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER);
-        root.setBackgroundColor(Color.rgb(30, 30, 34));
-        text(root, "NASCAR RUMBLE", 34, RumbleUi.ACCENT)
-                .setTypeface(Typeface.DEFAULT, Typeface.BOLD_ITALIC);
-        text(root, t("Mod by Flagie", "Mod oleh Flagie"), 14, Color.LTGRAY);
-        text(root, importing ? t("Importing disc image…", "Mengimpor disc image…")
-                : hasDisc() ? t("Disc image ready", "Disc image dimuat")
+        LinearLayout left = column();
+        left.setGravity(Gravity.CENTER_VERTICAL);
+        left.setPadding(dp(56), dp(16), dp(24), dp(16));
+        TextView title = label("NASCAR RUMBLE", 34, RumbleUi.ACCENT);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD_ITALIC);
+        left.addView(title, stacked(-1, 2));
+        left.addView(label(t("Mod by Flagie", "Mod oleh Flagie"), 14, Color.LTGRAY), stacked(-1, 18));
+        if (hasDisc()) menu(left, t("PLAY", "MAIN"), true, () -> startActivity(new Intent(this, GameActivity.class)));
+        menu(left, t("Settings", "Pengaturan"), false, () -> { settings = true; build(); });
+        menu(left, t("Edit touch buttons", "Atur posisi tombol sentuh"), false,
+                () -> RumbleTouchOverlay.showEditor(this));
+        left.addView(label(t("Original source: ", "Sumber asli: ")
+                + "NR Engine, ChromusMaster (MIT)\ngithub.com/ChromusMaster/Nascar-Rumble-PC\n"
+                + t("Android port: ", "Port Android: ") + "Flagie", 12, Color.GRAY));
+
+        LinearLayout right = column();
+        right.setGravity(Gravity.BOTTOM);
+        right.setPadding(0, dp(16), dp(48), dp(16));
+        LinearLayout disc = column();
+        disc.setBackgroundColor(PANEL);
+        disc.setPadding(dp(16), dp(14), dp(16), dp(14));
+        disc.addView(label(importing ? t("Importing disc image…", "Mengimpor disc image…")
+                : hasDisc() ? t("✓ Disc image ready", "✓ Disc image dimuat")
                 : t("No disc image yet (.bin, SLUS-01068)", "Belum ada disc image (.bin, SLUS-01068)"),
-                14, Color.WHITE);
-        if (hasDisc()) button(root, t("Play", "Main"), true,
-                () -> startActivity(new Intent(this, GameActivity.class)));
-        button(root, hasDisc() ? t("Replace disc", "Ganti disc") : t("Select disc", "Pilih disc"),
-                !hasDisc(), this::pick);
-        button(root, t("Settings", "Pengaturan"), false, () -> { settings = true; build(); });
-        button(root, t("Language: English", "Bahasa: Indonesia"), false, () -> {
-            RumbleUi.setIndonesian(this, !RumbleUi.indonesian(this));
-            build();
-        });
-        text(root, t("Version ", "Versi ") + version(), 12, Color.GRAY);
-        show(root);
+                14, Color.WHITE));
+        if (!hasDisc()) disc.addView(button(t("Select disc", "Pilih disc"), true, this::pick));
+        right.addView(disc, stacked(-1, 10));
+        TextView ver = label(t("Version ", "Versi ") + version(), 12, Color.GRAY);
+        ver.setGravity(Gravity.END);
+        right.addView(ver, stacked(-1, 0));
+
+        LinearLayout columns = new LinearLayout(this);
+        columns.addView(scroll(left), new LinearLayout.LayoutParams(0, -1, 1.2f));
+        columns.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
+        // latar penuh; bagian kiri digelapkan supaya tulisan tetap terbaca
+        android.widget.FrameLayout home = new android.widget.FrameLayout(this);
+        android.widget.ImageView cover = new android.widget.ImageView(this);
+        cover.setImageResource(getResources().getIdentifier("cover", "drawable", getPackageName()));
+        cover.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        home.addView(cover, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        View shade = new View(this);
+        shade.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[] { 0xF0121212, 0xA0121212, 0x10121212 }));
+        home.addView(shade, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        home.addView(columns, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        show(home);
     }
 
     private void pick() {
