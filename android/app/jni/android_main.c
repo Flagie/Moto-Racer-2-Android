@@ -8,8 +8,6 @@
 #include "app/app.h"
 #include "common/paths.h"
 #include "render/rlist.h"
-#include "platform/video.h"
-#include "ui/font.h"
 
 extern int nr_ws_num, nr_ws_den; /* src/psx/gpu.c */
 static float wide_ar = 16.0f / 9.0f;
@@ -28,18 +26,6 @@ static const button B[] = {
     { PAD_SELECT, "SEL", .40f, .94f }, { PAD_START, "STA", .60f, .94f },
 };
 #define NB ((int)SDL_arraysize(B))
-
-/* ---- statistik performa: dirangkum tiap 60 frame ---- */
-typedef struct { Uint64 sum, max; } stat_ns;
-static struct {
-    stat_ns emu, img, pres, work;
-    int slow, starved;
-    Uint64 prims, flips, cmds;
-} st;
-
-static void stat_add(stat_ns *s, Uint64 v) { s->sum += v; if (v > s->max) s->max = v; }
-#define AVG_MS(s) ((double)(s).sum / 60e6)
-#define MAX_MS(s) ((double)(s).max / 1e6)
 
 #ifdef __ANDROID__
 /* tombol sentuh digambar di Java (RumbleTouchOverlay); bit aktif-rendah */
@@ -207,9 +193,7 @@ int main(int argc, char **argv)
     char disc[1024], logf[1024];
     char *args[24];
     int nargs = 2, i;
-    bool sharp = false, gpu = false, synced = false;
-    nr_vbackend vb;
-    nr_canvas cv = { 0 };
+    bool sharp = false;
     const char *api = NULL;
     const char *home;
     SDL_Window *win;
@@ -221,8 +205,7 @@ int main(int argc, char **argv)
     int tw = 0, th = 0, frames = 0;
     float fps = 0;
     Uint64 next, mark, step = (Uint64)(1e9 / FPS);
-    bool run = true, info_done = false;
-    Uint64 t0, t1, t2, t3;
+    bool run = true;
 
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); /* Back tidak menutup game */
@@ -235,7 +218,7 @@ int main(int argc, char **argv)
     home = ".";
     SDL_strlcpy(disc, argc > 1 ? argv[1] : "disc/game.cue", sizeof(disc));
 #endif
-    win = SDL_CreateWindow("NASCAR Rumble", 960, 540, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_OPENGL);
+    win = SDL_CreateWindow("NASCAR Rumble", 960, 540, SDL_WINDOW_FULLSCREEN);
     /* API penampil gambar dari menu; kalau HP tidak mendukung, pakai otomatis */
     for (i = 1; i + 1 < argc; i++)
         if (!SDL_strcmp(argv[i], "--present")) api = argv[i + 1];
@@ -259,7 +242,6 @@ int main(int argc, char **argv)
     for (i = 1; i < argc && nargs < 24; i++) {
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
-        else if (!SDL_strcmp(argv[i], "--gpu")) gpu = true;
         else if (!SDL_strcmp(argv[i], "--present") && i + 1 < argc) i++; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--wide-aspect") && i + 1 < argc) {
             int n = SDL_atoi(argv[++i]);
@@ -278,30 +260,8 @@ int main(int argc, char **argv)
         return 1;
     }
     /* pasang setelan gambar: tanpa ini resolusi, widescreen, PGXP, dll. diabaikan */
-    if (gpu) {
-        /* renderer GPU (OpenGL ES 3): menggantikan SDL_Renderer di jendela ini */
-        char err[700] = "";
-        SDL_DestroyRenderer(ren);
-        ren = NULL;
-        a.opt.gfx.vsync = false; /* kecepatan sudah diatur loop di bawah */
-        if (sharp) a.opt.gfx.scaling = GFX_SCALE_NEAREST;
-        nr_video_stretch = stretch;
-        nr_video_wide_ar = a.opt.gfx.widescreen ? wide_ar : 0.0f;
-        nr_vb_opengl_create(&vb);
-        if (vb.init(&vb, win, &a.opt.gfx, err, sizeof(err))) {
-            a.gpu_backend = true;
-            NR_INFO("render", "GPU renderer: %s", vb.description);
-        } else {
-            NR_ERR("render", "GPU renderer gagal, pakai CPU: %s", err);
-            if (vb.impl) vb.shutdown(&vb);
-            gpu = false;
-            ren = SDL_CreateRenderer(win, NULL);
-            if (!ren) { nr_app_shutdown(&a); SDL_Quit(); return 1; }
-        }
-    }
     nr_app_set_gfx(&a, &a.opt.gfx);
-    if (gpu) nr_app_enable_recording(&a, true);
-    else SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     au = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
     if (au) SDL_ResumeAudioStreamDevice(au);
     next = mark = SDL_GetTicksNS();
@@ -315,67 +275,26 @@ int main(int argc, char **argv)
         Uint64 now;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) run = false;
-            else if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) { NR_INFO("app", "ke latar belakang (frame %u)", (unsigned)a.frame); hle_flush_memcards(a.p); }
-            else if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) NR_INFO("app", "kembali ke layar (frame %u)", (unsigned)a.frame);
+            else if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) hle_flush_memcards(a.p);
             else if (e.type == SDL_EVENT_GAMEPAD_ADDED && !pad) pad = SDL_OpenGamepad(e.gdevice.which);
             else if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && e.gdevice.which == SDL_GetGamepadID(pad)) { SDL_CloseGamepad(pad); pad = NULL; }
         }
-        SDL_GetWindowSizeInPixels(win, &w, &h);
+        SDL_GetRenderOutputSize(ren, &w, &h);
 #ifdef __ANDROID__
         down = (u16)SDL_GetAtomicInt(&touch_mask) | read_gamepad(pad);
 #else
         down = read_touch(w, h) | read_gamepad(pad);
 #endif
         a.pad_pressed[0] = down;
-        if (!info_done) {
-            const nr_gfx_settings *g = &a.opt.gfx;
-            NR_INFO("info", "renderer=%s skala=%dx AA=%dx filter=%d warna24=%d pgxp=%d widescreen=%d rasio=%.2f tajam=%d stretch=%d",
-                    gpu ? "GPU" : "CPU", g->internal_scale, g->antialias, g->texture_filter, (int)g->true_color,
-                    (int)g->pgxp, (int)g->widescreen, (double)wide_ar, (int)sharp, (int)stretch);
-            NR_INFO("info", "layar=%dx%d core=%d RAM=%d MB", w, h, SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
-            info_done = true;
-        }
-        t0 = SDL_GetTicksNS();
         nr_app_frame(&a);
-        t1 = SDL_GetTicksNS();
-        if (a.rec) st.cmds += a.rec->n;
         /* Android bisa mematikan aplikasi kapan saja: simpan memory card tiap ~2 detik
          * (hanya menulis kalau isinya berubah) */
         if (a.frame % 120 == 0) hle_flush_memcards(a.p);
 
         n = spu_pull_audio(a.p, pcm, 4096);
-        if (au && SDL_GetAudioStreamQueued(au) == 0) st.starved++;
         /* buang sampel kalau antrean lebih dari ~150 ms agar suara tidak telat */
         if (au && n && SDL_GetAudioStreamQueued(au) < 44100 * 4 * 15 / 100) SDL_PutAudioStreamData(au, pcm, (int)n * 4);
 
-        t2 = SDL_GetTicksNS();
-        if (gpu) {
-            nr_vpresent pr;
-            char text[32];
-            SDL_zero(pr);
-            pr.win_w = w; pr.win_h = h;
-            pr.frame = (u32)a.frame;
-            if (!synced) { vb.sync(&vb, a.p->gpu.vram); synced = true; }
-            else vb.execute(&vb, a.rec);
-            if (a.rec && !a.rec->display.rgb24) {
-                pr.use_hires = true;
-                pr.display = &a.rec->display;
-                pr.native_w = a.rec->display.width;
-                pr.native_h = a.rec->display.height;
-            } else { /* video 24-bit */
-                pr.picture = nr_app_picture(&a, &pr.pic_w, &pr.pic_h, &nh);
-                pr.native_w = pr.pic_w; pr.native_h = nh;
-            }
-            pr.pillarbox = a.opt.gfx.widescreen && a.rec && a.rec->display.pillarbox;
-            if (h > 0 && nr_canvas_resize(&cv, w * 360 / h, 360)) {
-                nr_canvas_clear(&cv);
-                SDL_snprintf(text, sizeof(text), "%.0f FPS GPU", fps);
-                nr_canvas_text(&cv, 12, 4, 1, 0xFFFFFFFFu, text);
-                pr.overlay = &cv;
-            }
-            t3 = SDL_GetTicksNS();
-            vb.present(&vb, &pr);
-        } else {
         px = nr_app_picture(&a, &pw, &ph, &nh);
         if (px && pw > 0 && ph > 0) {
             if (pw > tw || ph > th) {
@@ -385,40 +304,15 @@ int main(int argc, char **argv)
             }
             if (tex) { SDL_Rect r = { 0, 0, pw, ph }; SDL_UpdateTexture(tex, &r, px, pw * 4); SDL_SetTextureScaleMode(tex, sharp ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR); }
         }
-        t3 = SDL_GetTicksNS();
         draw(ren, tex, pw, ph, a.opt.gfx.widescreen && !(a.rec && a.rec->display.pillarbox), down, fps);
-        }
 
         now = SDL_GetTicksNS();
-        {
-            Uint64 work = (t1 - t0) + (now - t2);
-            stat_add(&st.emu, t1 - t0);
-            stat_add(&st.img, t3 - t2);
-            stat_add(&st.pres, now - t3);
-            stat_add(&st.work, work);
-            if (work > step) st.slow++;
-            if (work > 100000000ull) NR_INFO("lag", "frame %u: emu %.0f ms, gambar %.0f ms, tampil %.0f ms",
-                    (unsigned)a.frame, (t1 - t0) / 1e6, (t3 - t2) / 1e6, (now - t3) / 1e6);
-        }
-        if (++frames == 60) {
-            double secs = (double)(now - mark) / 1e9;
-            fps = (float)(60.0 / secs);
-            NR_INFO("perf", "%.1f fps | game %.1f fps | rata/maks ms: emu %.1f/%.1f gambar %.1f/%.1f tampil %.1f/%.1f total %.1f/%.1f | lambat %d/60 | prim %llu cmd %llu per frame | audio kosong %d",
-                    fps, (double)(a.p->gpu.flips - st.flips) / secs,
-                    AVG_MS(st.emu), MAX_MS(st.emu), AVG_MS(st.img), MAX_MS(st.img),
-                    AVG_MS(st.pres), MAX_MS(st.pres), AVG_MS(st.work), MAX_MS(st.work), st.slow,
-                    (unsigned long long)((a.p->gpu.prims - st.prims) / 60), (unsigned long long)(st.cmds / 60), st.starved);
-            st.prims = a.p->gpu.prims; st.flips = a.p->gpu.flips;
-            SDL_zero(st.emu); SDL_zero(st.img); SDL_zero(st.pres); SDL_zero(st.work);
-            st.slow = st.starved = 0; st.cmds = 0;
-            mark = now; frames = 0;
-        }
+        if (++frames == 60) { fps = (float)(60e9 / (double)(now - mark)); mark = now; frames = 0; NR_INFO("perf", "%.1f fps", fps); }
         next += step;
         if (now < next) SDL_DelayNS(next - now);
         else if (now - next > 2 * step) next = now; /* telat lebih dari 2 frame: jangan dikejar */
     }
     if (au) SDL_DestroyAudioStream(au);
-    if (gpu) { vb.shutdown(&vb); nr_canvas_free(&cv); }
     nr_app_shutdown(&a);
     SDL_Quit();
     return 0;

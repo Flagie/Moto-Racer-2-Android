@@ -214,7 +214,6 @@ public class LauncherActivity extends Activity {
             option(rows, t("Stretch to screen", "Stretch penuh"), "stretch", 0, off, on);
             option(rows, t("Smooth scaling", "Gambar halus"), "smooth", 1, off, on);
         } else if (tab == 1) {
-            option(rows, "Renderer", "gpu", 0, "CPU", "GPU (beta)");
             option(rows, t("Display API", "API tampilan"), "api", 0, "Auto", "OpenGL", "Vulkan");
             option(rows, t("Texture filter", "Filter tekstur"), "filter", 0, off, "1", "2");
             option(rows, "Anti-aliasing", "aa", 0, off, "2x", "4x");
