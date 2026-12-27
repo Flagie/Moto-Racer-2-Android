@@ -45,42 +45,133 @@ static nr_gvtx *grow(nr_gpu_replay_state *st, int n)
     return st->v + st->n - n;
 }
 
+u64 nr_replay_draws, nr_replay_copies, nr_replay_copy_pixels;
+
 static void flush(nr_gpu_replay_state *st, const nr_gpu_ops *ops)
 {
     if (st->n > 0) {
-        ops->draw(ops->ctx, st->v, st->n, 0, 0, st->scissor);
+        ops->draw(ops->ctx, st->v, st->n, st->batch_semi ? 1 : 0, st->batch_mode, st->scissor);
         st->draws++;
+        nr_replay_draws++;
     }
     st->n = 0;
 }
 
+static inline u16 tile_mask(int t0, int t1)
+{
+    return (u16)(((2u << t1) - 1u) ^ ((1u << t0) - 1u));
+}
+
+static void mark_raw(nr_gpu_replay_state *st, int x0, int y0, int x1, int y1)
+{
+    int tx0 = x0 >> 6, tx1 = (x1 - 1) >> 6;
+    int ty0 = y0 >> 5, ty1 = (y1 - 1) >> 5, ty;
+    u16 xm = tile_mask(tx0, tx1);
+    for (ty = ty0; ty <= ty1; ty++) st->dirty_rows[ty] |= xm;
+    st->dirty = true;
+}
+
+static void mark_x(nr_gpu_replay_state *st, int x0, int y0, int x1, int y1)
+{
+    int w = x1 - x0, ax0;
+    if (w >= 1024) { mark_raw(st, 0, y0, 1024, y1); return; }
+    ax0 = x0 & 1023;
+    if (ax0 + w <= 1024) mark_raw(st, ax0, y0, ax0 + w, y1);
+    else { mark_raw(st, ax0, y0, 1024, y1); mark_raw(st, 0, y0, ax0 + w - 1024, y1); }
+}
+
 static void mark(nr_gpu_replay_state *st, int x0, int y0, int x1, int y1)
 {
-    if (x1 > 1024 || y1 > 512) { x0 = 0; y0 = 0; x1 = 1024; y1 = 512; }
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (!st->dirty) { st->dx0 = x0; st->dy0 = y0; st->dx1 = x1; st->dy1 = y1; st->dirty = true; return; }
-    if (x0 < st->dx0) st->dx0 = x0;
-    if (y0 < st->dy0) st->dy0 = y0;
-    if (x1 > st->dx1) st->dx1 = x1;
-    if (y1 > st->dy1) st->dy1 = y1;
+    int h = y1 - y0, ay0;
+    if (x0 >= x1 || y0 >= y1) return;
+    if (h >= 512) { mark_x(st, x0, 0, x1, 512); return; }
+    ay0 = y0 & 511;
+    if (ay0 + h <= 512) mark_x(st, x0, ay0, x1, ay0 + h);
+    else { mark_x(st, x0, ay0, x1, 512); mark_x(st, x0, 0, x1, ay0 + h - 512); }
+}
+
+static bool hits_raw(const nr_gpu_replay_state *st, int x0, int y0, int x1, int y1)
+{
+    int tx0 = x0 >> 6, tx1 = (x1 - 1) >> 6;
+    int ty0 = y0 >> 5, ty1 = (y1 - 1) >> 5, ty;
+    u16 xm = tile_mask(tx0, tx1);
+    for (ty = ty0; ty <= ty1; ty++) if (st->dirty_rows[ty] & xm) return true;
+    return false;
+}
+
+static bool hits_x(const nr_gpu_replay_state *st, int x0, int y0, int x1, int y1)
+{
+    int w = x1 - x0, ax0;
+    if (w >= 1024) return hits_raw(st, 0, y0, 1024, y1);
+    ax0 = x0 & 1023;
+    if (ax0 + w <= 1024) return hits_raw(st, ax0, y0, ax0 + w, y1);
+    return hits_raw(st, ax0, y0, 1024, y1) || hits_raw(st, 0, y0, ax0 + w - 1024, y1);
 }
 
 static bool hits(const nr_gpu_replay_state *st, int x0, int y0, int x1, int y1)
 {
-    if (!st->dirty) return false;
-    if (x1 > 1024 || y1 > 512) return true;
-    return x0 < st->dx1 && x1 > st->dx0 && y0 < st->dy1 && y1 > st->dy0;
+    int h = y1 - y0, ay0;
+    if (!st->dirty || x0 >= x1 || y0 >= y1) return false;
+    if (h >= 512) return hits_x(st, x0, 0, x1, 512);
+    ay0 = y0 & 511;
+    if (ay0 + h <= 512) return hits_x(st, x0, ay0, x1, ay0 + h);
+    return hits_x(st, x0, ay0, x1, 512) || hits_x(st, x0, 0, x1, ay0 + h - 512);
 }
 
-static void refresh(nr_gpu_replay_state *st, const nr_gpu_ops *ops)
+static void refresh_raw(nr_gpu_replay_state *st, const nr_gpu_ops *ops, int x0, int y0, int x1, int y1)
 {
-    flush(st, ops);
-    if (st->dirty) {
-        ops->refresh(ops->ctx, st->dx0, st->dy0, st->dx1, st->dy1);
-        st->refreshes++;
+    int tx0 = x0 >> 6, tx1 = (x1 - 1) >> 6;
+    int ty0 = y0 >> 5, ty1 = (y1 - 1) >> 5, ty;
+    u16 xm = tile_mask(tx0, tx1), hit_cols = 0;
+    int min_ty = 16, max_ty = -1, min_tx = 16, max_tx = -1, tx;
+    for (ty = ty0; ty <= ty1; ty++) {
+        u16 m = st->dirty_rows[ty] & xm;
+        if (m) {
+            hit_cols |= m;
+            if (ty < min_ty) min_ty = ty;
+            if (ty > max_ty) max_ty = ty;
+        }
     }
-    st->dirty = false;
+    if (!hit_cols) return;
+    for (tx = tx0; tx <= tx1; tx++) {
+        if (hit_cols & (1u << tx)) {
+            if (tx < min_tx) min_tx = tx;
+            if (tx > max_tx) max_tx = tx;
+        }
+    }
+    flush(st, ops);
+    ops->refresh(ops->ctx, min_tx << 6, min_ty << 5, (max_tx + 1) << 6, (max_ty + 1) << 5);
+    st->refreshes++;
+    nr_replay_copies++;
+    nr_replay_copy_pixels += (u64)((max_tx + 1 - min_tx) << 6) * (u64)((max_ty + 1 - min_ty) << 5);
+    {
+        u16 cm = (u16)~tile_mask(min_tx, max_tx);
+        for (ty = min_ty; ty <= max_ty; ty++) st->dirty_rows[ty] &= cm;
+    }
+}
+
+static void refresh_x(nr_gpu_replay_state *st, const nr_gpu_ops *ops, int x0, int y0, int x1, int y1)
+{
+    int w = x1 - x0, ax0;
+    if (w >= 1024) { refresh_raw(st, ops, 0, y0, 1024, y1); return; }
+    ax0 = x0 & 1023;
+    if (ax0 + w <= 1024) refresh_raw(st, ops, ax0, y0, ax0 + w, y1);
+    else { refresh_raw(st, ops, ax0, y0, 1024, y1); refresh_raw(st, ops, 0, y0, ax0 + w - 1024, y1); }
+}
+
+static void refresh_rect(nr_gpu_replay_state *st, const nr_gpu_ops *ops, int x0, int y0, int x1, int y1)
+{
+    int h = y1 - y0, ay0, ty;
+    u16 any = 0;
+    if (!st->dirty || x0 >= x1 || y0 >= y1) return;
+    if (h >= 512) refresh_x(st, ops, x0, 0, x1, 512);
+    else {
+        ay0 = y0 & 511;
+        if (ay0 + h <= 512) refresh_x(st, ops, x0, ay0, x1, ay0 + h);
+        else { refresh_x(st, ops, x0, ay0, x1, 512); refresh_x(st, ops, x0, 0, x1, ay0 + h - 512); }
+    }
+    for (ty = 0; ty < 16; ty++) any |= st->dirty_rows[ty];
+    st->dirty = any != 0;
 }
 
 static void fill_common(nr_gvtx *o, const nr_rcmd *c, const nr_gfx_settings *s, bool hires)
@@ -187,18 +278,32 @@ static void emit_prim(nr_gpu_replay_state *st, const nr_rcmd *c, const nr_gfx_se
         }
         nv = 6;
     }
-    if (st->n > 0 && memcmp(sc, st->scissor, sizeof(sc)) != 0) flush(st, ops);
-    memcpy(st->scissor, sc, sizeof(sc));
     if (c->flags & RF_SEMI) {
-        /* opaque texels first, then the semi-transparent ones with blending */
-        nr_gvtx *o;
-        flush(st, ops);
-        if (c->flags & RF_TEXTURED) ops->draw(ops->ctx, tri, nv, 0, c->semi_mode, sc);
-        ops->draw(ops->ctx, tri, nv, 1, c->semi_mode, sc);
-        st->draws += 2;
-        (void)o;
+        if (c->flags & RF_TEXTURED) {
+            /* opaque texels first, then the semi-transparent ones with blending */
+            flush(st, ops);
+            ops->draw(ops->ctx, tri, nv, 0, c->semi_mode, sc);
+            ops->draw(ops->ctx, tri, nv, 1, c->semi_mode, sc);
+            st->draws += 2;
+            nr_replay_draws += 2;
+        } else {
+            nr_gvtx *o;
+            if (st->n > 0 && (!st->batch_semi || st->batch_mode != c->semi_mode || memcmp(sc, st->scissor, sizeof(sc)) != 0))
+                flush(st, ops);
+            memcpy(st->scissor, sc, sizeof(sc));
+            st->batch_semi = true;
+            st->batch_mode = c->semi_mode;
+            o = grow(st, nv);
+            if (o) memcpy(o, tri, sizeof(nr_gvtx) * (size_t)nv);
+        }
     } else {
-        nr_gvtx *o = grow(st, nv);
+        nr_gvtx *o;
+        if (st->n > 0 && (st->batch_semi || memcmp(sc, st->scissor, sizeof(sc)) != 0))
+            flush(st, ops);
+        memcpy(st->scissor, sc, sizeof(sc));
+        st->batch_semi = false;
+        st->batch_mode = 0;
+        o = grow(st, nv);
         if (o) memcpy(o, tri, sizeof(nr_gvtx) * (size_t)nv);
     }
 }
@@ -241,15 +346,32 @@ void nr_gpu_replay(nr_gpu_replay_state *st, const nr_rlist *l, const nr_gfx_sett
         case R_LINE: {
             int x0, y0, x1, y1;
             if ((c->flags & RF_TEXTURED) && st->dirty) {
-                int tw = c->tp_mode == 0 ? 64 : c->tp_mode == 1 ? 128 : 256;
-                if (hits(st, c->tp_x, c->tp_y, c->tp_x + tw, c->tp_y + 256) ||
-                    (c->tp_mode < 2 && hits(st, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16), c->clut_y + 1)))
-                    refresh(st, ops);
+                int tx0, ty0, tx1, ty1;
+                if (c->texwin == 0 && c->uv_min_u >= 0 && c->uv_max_u <= 255 && c->uv_min_v >= 0 && c->uv_max_v <= 255 &&
+                    c->uv_min_u <= c->uv_max_u && c->uv_min_v <= c->uv_max_v) {
+                    int sh = c->tp_mode == 0 ? 2 : c->tp_mode == 1 ? 1 : 0;
+                    int pad = (s->texture_filter >= 2 || (s->texture_filter == 1 && !(c->flags & RF_SPRITE))) ? 1 : 0;
+                    int u0 = c->uv_min_u - pad, u1 = c->uv_max_u + pad;
+                    int v0 = c->uv_min_v - pad, v1 = c->uv_max_v + pad;
+                    if (u0 < 0) u0 = 0;
+                    if (u1 > 255) u1 = 255;
+                    if (v0 < 0) v0 = 0;
+                    if (v1 > 255) v1 = 255;
+                    tx0 = c->tp_x + (u0 >> sh); tx1 = c->tp_x + (u1 >> sh) + 1;
+                    ty0 = c->tp_y + v0; ty1 = c->tp_y + v1 + 1;
+                } else {
+                    int tw = c->tp_mode == 0 ? 64 : c->tp_mode == 1 ? 128 : 256;
+                    tx0 = c->tp_x; tx1 = c->tp_x + tw;
+                    ty0 = c->tp_y; ty1 = c->tp_y + 256;
+                }
+                if (hits(st, tx0, ty0, tx1, ty1)) refresh_rect(st, ops, tx0, ty0, tx1, ty1);
+                if (c->tp_mode < 2 && hits(st, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16), c->clut_y + 1))
+                    refresh_rect(st, ops, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16), c->clut_y + 1);
             }
             prim_bounds(c, &x0, &y0, &x1, &y1);
             /* the mask bit check reads the destination from the read copy,
              * earlier primitives of the batch included */
-            if ((c->flags & RF_CHECK_MASK) && x0 < x1 && y0 < y1 && hits(st, x0, y0, x1, y1)) refresh(st, ops);
+            if ((c->flags & RF_CHECK_MASK) && x0 < x1 && y0 < y1 && hits(st, x0, y0, x1, y1)) refresh_rect(st, ops, x0, y0, x1, y1);
             emit_prim(st, c, s, sx, sy, ops);
             if (x0 < x1 && y0 < y1) mark(st, x0, y0, x1, y1);
             break;
@@ -275,9 +397,10 @@ void nr_gpu_replay(nr_gpu_replay_state *st, const nr_rlist *l, const nr_gfx_sett
         }
         case R_COPY:
             flush(st, ops);
-            if (hits(st, c->sx, c->sy, c->sx + c->w, c->sy + c->h) ||
-                ((c->flags & RF_CHECK_MASK) && hits(st, c->x, c->y, c->x + c->w, c->y + c->h)))
-                refresh(st, ops);
+            if (hits(st, c->sx, c->sy, c->sx + c->w, c->sy + c->h))
+                refresh_rect(st, ops, c->sx, c->sy, c->sx + c->w, c->sy + c->h);
+            if ((c->flags & RF_CHECK_MASK) && hits(st, c->x, c->y, c->x + c->w, c->y + c->h))
+                refresh_rect(st, ops, c->x, c->y, c->x + c->w, c->y + c->h);
             ops->copy(ops->ctx, c->sx, c->sy, c->x, c->y, c->w, c->h,
                       ((c->flags & RF_SET_MASK) ? GC_SETMASK : 0) | ((c->flags & RF_CHECK_MASK) ? GC_CHECKMASK : 0));
             mark(st, c->x, c->y, c->x + c->w, c->y + c->h);
@@ -294,7 +417,6 @@ void nr_gpu_sync(nr_gpu_replay_state *st, const u16 *vram, const nr_gpu_ops *ops
     if (!t) return;
     for (k = 0; k < 1024 * 512; k++) t[k] = nr_expand15(vram[k]);
     ops->upload(ops->ctx, 0, 0, 1024, 512, t);
-    st->dirty = true;
-    st->dx0 = 0; st->dy0 = 0; st->dx1 = 1024; st->dy1 = 512;
-    refresh(st, ops);
+    mark(st, 0, 0, 1024, 512);
+    refresh_rect(st, ops, 0, 0, 1024, 512);
 }

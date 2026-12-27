@@ -43,13 +43,19 @@ typedef struct {
     void (*refresh)(void *ctx, int x0, int y0, int x1, int y1);
 } nr_gpu_ops;
 
+/* counters for the performance log, summed until the reader clears them:
+ * draw calls, read-copy updates and the native pixels those updates cover */
+extern u64 nr_replay_draws, nr_replay_copies, nr_replay_copy_pixels;
+
 typedef struct {
     nr_gvtx *v;
     int n, cap;
     int scissor[4];
     bool any;
-    /* rectangle written since the read copy was refreshed (native) */
-    int dx0, dy0, dx1, dy1;
+    bool batch_semi;
+    int batch_mode;
+    /* 16x16 grid of 64x32 native VRAM tiles written since the read copy was refreshed */
+    u16 dirty_rows[16];
     bool dirty;
     u32 *tmp;
     size_t tmp_cap;

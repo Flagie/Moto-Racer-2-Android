@@ -316,13 +316,44 @@ static inline s64 tl_bias(const vtx *a, const vtx *b)
     return ((a->y == b->y && b->x > a->x) || (b->y < a->y)) ? 0 : -1;
 }
 
+static inline u16 tex_fetch_fast(const psx_gpu *g, const prim_state *ps, u32 u, u32 v,
+                                 u32 nmx, u32 nmy, u32 oxm, u32 oym, bool has_tw, const u16 *clut_row)
+{
+    u &= 0xFF; v &= 0xFF;
+    if (has_tw) {
+        u = (u & nmx) | oxm;
+        v = (v & nmy) | oym;
+    }
+    switch (ps->tp_mode) {
+    case 0: {
+        u16 w = g->vram[((ps->tp_y + v) & 511u) * 1024u + ((ps->tp_x + (u >> 2)) & 1023u)];
+        u32 idx = (w >> ((u & 3) * 4)) & 0xF;
+        return clut_row[(ps->clut_x + idx) & 1023u];
+    }
+    case 1: {
+        u16 w = g->vram[((ps->tp_y + v) & 511u) * 1024u + ((ps->tp_x + (u >> 1)) & 1023u)];
+        u32 idx = (w >> ((u & 1) * 8)) & 0xFF;
+        return clut_row[(ps->clut_x + idx) & 1023u];
+    }
+    default:
+        return g->vram[((ps->tp_y + v) & 511u) * 1024u + ((ps->tp_x + u) & 1023u)];
+    }
+}
+
 static void draw_triangle(psx *p, vtx v0, vtx v1, vtx v2, const prim_state *ps)
 {
     psx_gpu *g = &p->gpu;
     s64 area;
     s32 minx, maxx, miny, maxy, x, y;
     s64 dr_dx = 0, dr_dy = 0, dg_dx = 0, dg_dy = 0, db_dx = 0, db_dy = 0, du_dx = 0, du_dy = 0, dv_dx = 0, dv_dy = 0;
-    s64 b0, b1, b2, sx0, sx1, sx2;
+    s32 b0, b1, b2, sx0, sx1, sx2;
+    u32 mx = (g->tex_window & 0x1F) * 8, my = ((g->tex_window >> 5) & 0x1F) * 8;
+    u32 nmx = ~mx & 0xFFu, nmy = ~my & 0xFFu;
+    u32 oxm = (((g->tex_window >> 10) & 0x1F) * 8) & mx;
+    u32 oym = (((g->tex_window >> 15) & 0x1F) * 8) & my;
+    bool has_tw = (mx | my) != 0;
+    const u16 *clut_row = &g->vram[(ps->clut_y & 511u) * 1024u];
+    bool simple_opaque = !g->check_mask && !g->set_mask && !ps->semi;
 
     /* Hardware rejects primitives that are too large. */
     if (abs(v0.x - v1.x) >= 1024 || abs(v1.x - v2.x) >= 1024 || abs(v2.x - v0.x) >= 1024) return;
@@ -353,19 +384,22 @@ static void draw_triangle(psx *p, vtx v0, vtx v1, vtx v2, const prim_state *ps)
 #undef GRAD
     }
 
-    b0 = tl_bias(&v1, &v2);
-    b1 = tl_bias(&v2, &v0);
-    b2 = tl_bias(&v0, &v1);
-    sx0 = -(s64)(v2.y - v1.y);
-    sx1 = -(s64)(v0.y - v2.y);
-    sx2 = -(s64)(v1.y - v0.y);
+    /* Vertex spans are < 1024 x 512, so edge values stay strictly within +/-2^20 (safe in s32). */
+    b0 = (s32)tl_bias(&v1, &v2);
+    b1 = (s32)tl_bias(&v2, &v0);
+    b2 = (s32)tl_bias(&v0, &v1);
+    sx0 = -(v2.y - v1.y);
+    sx1 = -(v0.y - v2.y);
+    sx2 = -(v1.y - v0.y);
 
     for (y = miny; y <= maxy; y++) {
-        s64 w0 = edge(&v1, &v2, minx, y) + b0;
-        s64 w1 = edge(&v2, &v0, minx, y) + b1;
-        s64 w2 = edge(&v0, &v1, minx, y) + b2;
+        s32 w0 = (s32)edge(&v1, &v2, minx, y) + b0;
+        s32 w1 = (s32)edge(&v2, &v0, minx, y) + b1;
+        s32 w2 = (s32)edge(&v0, &v1, minx, y) + b2;
         s64 rr = 0, gg = 0, bb = 0, uu = 0, vv = 0;
         s32 dx0 = minx - v0.x, dy0 = y - v0.y;
+        bool entered = false;
+        u16 *vrow = &g->vram[(y & 511) * 1024];
         if (ps->gouraud) {
             rr = ((s64)v0.r << 16) + dr_dx * dx0 + dr_dy * dy0 + 0x8000;
             gg = ((s64)v0.g << 16) + dg_dx * dx0 + dg_dy * dy0 + 0x8000;
@@ -375,20 +409,92 @@ static void draw_triangle(psx *p, vtx v0, vtx v1, vtx v2, const prim_state *ps)
             uu = ((s64)v0.u << 16) + du_dx * dx0 + du_dy * dy0 + 0x8000;
             vv = ((s64)v0.v << 16) + dv_dx * dx0 + dv_dy * dy0 + 0x8000;
         }
-        for (x = minx; x <= maxx; x++) {
-            if ((w0 | w1 | w2) >= 0) {
-                s32 r, gc, b;
-                if (ps->gouraud) {
-                    r = (s32)(rr >> 16); gc = (s32)(gg >> 16); b = (s32)(bb >> 16);
-                    r = r < 0 ? 0 : r > 255 ? 255 : r;
-                    gc = gc < 0 ? 0 : gc > 255 ? 255 : gc;
-                    b = b < 0 ? 0 : b > 255 ? 255 : b;
-                } else { r = v0.r; gc = v0.g; b = v0.b; }
-                plot(g, ps, x, y, r, gc, b, ps->textured ? (s32)(uu >> 16) : 0, ps->textured ? (s32)(vv >> 16) : 0, ps->dither);
+        if (simple_opaque && ps->textured) {
+            const s8 *drow = ps->dither ? k_dither[y & 3] : NULL;
+            for (x = minx; x <= maxx; x++) {
+                if ((w0 | w1 | w2) >= 0) {
+                    u16 t;
+                    entered = true;
+                    g->prim_pixels++;
+                    t = tex_fetch_fast(g, ps, (u32)(uu >> 16), (u32)(vv >> 16), nmx, nmy, oxm, oym, has_tw, clut_row);
+                    if (t != 0) {
+                        if (ps->raw) {
+                            vrow[x & 1023] = t;
+                        } else {
+                            s32 r, gc, b;
+                            s32 tr = (t & 31) << 3, tg = ((t >> 5) & 31) << 3, tb = ((t >> 10) & 31) << 3;
+                            if (ps->gouraud) {
+                                r = (s32)(rr >> 16); gc = (s32)(gg >> 16); b = (s32)(bb >> 16);
+                                r = r < 0 ? 0 : r > 255 ? 255 : r;
+                                gc = gc < 0 ? 0 : gc > 255 ? 255 : gc;
+                                b = b < 0 ? 0 : b > 255 ? 255 : b;
+                            } else { r = v0.r; gc = v0.g; b = v0.b; }
+                            r = (tr * r) >> 7; gc = (tg * gc) >> 7; b = (tb * b) >> 7;
+                            if (drow) { s32 d = drow[x & 3]; r += d; gc += d; b += d; }
+                            if (r < 0) r = 0; else if (r > 255) r = 255;
+                            if (gc < 0) gc = 0; else if (gc > 255) gc = 255;
+                            if (b < 0) b = 0; else if (b > 255) b = 255;
+                            vrow[x & 1023] = (u16)(((u32)r >> 3) | (((u32)gc >> 3) << 5) | (((u32)b >> 3) << 10) | (t & 0x8000));
+                        }
+                    }
+                } else if (entered) {
+                    break;
+                }
+                w0 += sx0; w1 += sx1; w2 += sx2;
+                if (ps->gouraud) { rr += dr_dx; gg += dg_dx; bb += db_dx; }
+                uu += du_dx; vv += dv_dx;
             }
-            w0 += sx0; w1 += sx1; w2 += sx2;
-            if (ps->gouraud) { rr += dr_dx; gg += dg_dx; bb += db_dx; }
-            if (ps->textured) { uu += du_dx; vv += dv_dx; }
+        } else if (simple_opaque) {
+            const s8 *drow = ps->dither ? k_dither[y & 3] : NULL;
+            u16 flat_px = (u16)(((u32)v0.r >> 3) | (((u32)v0.g >> 3) << 5) | (((u32)v0.b >> 3) << 10));
+            for (x = minx; x <= maxx; x++) {
+                if ((w0 | w1 | w2) >= 0) {
+                    entered = true;
+                    g->prim_pixels++;
+                    if (!ps->gouraud && !drow) {
+                        vrow[x & 1023] = flat_px;
+                    } else {
+                        s32 r, gc, b;
+                        if (ps->gouraud) {
+                            r = (s32)(rr >> 16); gc = (s32)(gg >> 16); b = (s32)(bb >> 16);
+                            r = r < 0 ? 0 : r > 255 ? 255 : r;
+                            gc = gc < 0 ? 0 : gc > 255 ? 255 : gc;
+                            b = b < 0 ? 0 : b > 255 ? 255 : b;
+                        } else { r = v0.r; gc = v0.g; b = v0.b; }
+                        if (drow) {
+                            s32 d = drow[x & 3];
+                            r += d; gc += d; b += d;
+                            if (r < 0) r = 0; else if (r > 255) r = 255;
+                            if (gc < 0) gc = 0; else if (gc > 255) gc = 255;
+                            if (b < 0) b = 0; else if (b > 255) b = 255;
+                        }
+                        vrow[x & 1023] = (u16)(((u32)r >> 3) | (((u32)gc >> 3) << 5) | (((u32)b >> 3) << 10));
+                    }
+                } else if (entered) {
+                    break;
+                }
+                w0 += sx0; w1 += sx1; w2 += sx2;
+                if (ps->gouraud) { rr += dr_dx; gg += dg_dx; bb += db_dx; }
+            }
+        } else {
+            for (x = minx; x <= maxx; x++) {
+                if ((w0 | w1 | w2) >= 0) {
+                    s32 r, gc, b;
+                    entered = true;
+                    if (ps->gouraud) {
+                        r = (s32)(rr >> 16); gc = (s32)(gg >> 16); b = (s32)(bb >> 16);
+                        r = r < 0 ? 0 : r > 255 ? 255 : r;
+                        gc = gc < 0 ? 0 : gc > 255 ? 255 : gc;
+                        b = b < 0 ? 0 : b > 255 ? 255 : b;
+                    } else { r = v0.r; gc = v0.g; b = v0.b; }
+                    plot(g, ps, x, y, r, gc, b, ps->textured ? (s32)(uu >> 16) : 0, ps->textured ? (s32)(vv >> 16) : 0, ps->dither);
+                } else if (entered) {
+                    break;
+                }
+                w0 += sx0; w1 += sx1; w2 += sx2;
+                if (ps->gouraud) { rr += dr_dx; gg += dg_dx; bb += db_dx; }
+                if (ps->textured) { uu += du_dx; vv += dv_dx; }
+            }
         }
     }
     g->prims++;

@@ -13,6 +13,7 @@
 #include "sysinfo.h"
 #include "common/paths.h"
 #include "render/rlist.h"
+#include "render/gpu_replay.h"
 #include "platform/video.h"
 #include "ui/font.h"
 
@@ -372,11 +373,23 @@ int main(int argc, char **argv)
                 pr.native_w = pr.pic_w; pr.native_h = nh;
             }
             pr.pillarbox = a.opt.gfx.widescreen && a.rec && a.rec->display.pillarbox;
-            if (h > 0 && nr_canvas_resize(&cv, w * 360 / h, 360)) {
-                nr_canvas_clear(&cv);
-                SDL_snprintf(text, sizeof(text), "%.0f FPS GPU", fps);
-                nr_canvas_text(&cv, 12, 4, 1, 0xFFFFFFFFu, text);
+            if (h > 0 && nr_canvas_resize(&cv, 128, 16)) {
+                static int last_fps_int = -1;
+                int fps_int = (int)(fps + 0.5f);
+                if (fps_int != last_fps_int) {
+                    nr_canvas_clear(&cv);
+                    SDL_snprintf(text, sizeof(text), "%d FPS GPU", fps_int);
+                    nr_canvas_text(&cv, 0, 0, 1, 0xFFFFFFFFu, text);
+                    last_fps_int = fps_int;
+                    pr.overlay_unchanged = false;
+                } else {
+                    pr.overlay_unchanged = true;
+                }
                 pr.overlay = &cv;
+                pr.overlay_x = (12 * h) / 360;
+                pr.overlay_y = (4 * h) / 360;
+                pr.overlay_w = (128 * h) / 360;
+                pr.overlay_h = (16 * h) / 360;
             }
             t3 = SDL_GetTicksNS();
             vb.present(&vb, &pr);
@@ -418,6 +431,12 @@ int main(int argc, char **argv)
                 NR_INFO("rinci", "isi emu rata ms: gambar-konsol %.1f suara %.1f render-software %.1f cpu+lain %.1f",
                         g, s, r, AVG_MS(st.emu) - g - s - r);
                 nr_prof_gpu = nr_prof_spu = nr_prof_swr = 0;
+                if (gpu) {
+                    NR_INFO("gpu", "per frame: draw %llu salin-vram %llu (%llu ribu piksel)",
+                            (unsigned long long)(nr_replay_draws / 60), (unsigned long long)(nr_replay_copies / 60),
+                            (unsigned long long)(nr_replay_copy_pixels / 60000));
+                    nr_replay_draws = nr_replay_copies = nr_replay_copy_pixels = 0;
+                }
             }
 #ifdef __linux__
             {

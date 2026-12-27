@@ -25,6 +25,8 @@ typedef struct {
     bool use_hires;               /* GPU backend: show its own high-resolution render */
     const nr_rdisplay *display;   /* display state of the frame (hires path) */
     const nr_canvas *overlay;     /* may be NULL */
+    bool overlay_unchanged;       /* true: reuse previously uploaded overlay texture */
+    int overlay_x, overlay_y, overlay_w, overlay_h; /* destination rect; overlay_w <= 0 = full window */
     u32 frame;
     bool pillarbox;               /* widescreen: show this frame at 4:3 */
 } nr_vpresent;
