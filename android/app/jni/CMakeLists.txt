@@ -10,9 +10,9 @@ FetchContent_Declare(sdl3
 FetchContent_MakeAvailable(sdl3)
 
 # Optimasi lebih agresif untuk engine dan frontend (-O3 + LTO)
-set(CMAKE_POLICY_DEFAULT_CMP0069 NEW)
-set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
-add_compile_options(-O3)
+# LTO lewat lld; CMAKE_INTERPROCEDURAL_OPTIMIZATION di CMake 3.22 bisa memaksa ld.gold
+add_compile_options(-O3 -flto=thin)
+add_link_options(-flto=thin)
 
 # Engine: source di folder utama repo
 set(NR_BUILD_SDL OFF CACHE BOOL "" FORCE)
