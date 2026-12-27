@@ -579,13 +579,14 @@ static void pgxp_sort_frame(psx_gpu *g, nr_rlist *l)
         if (n3d >= NR_WS_MIN_3D) {
             c->ws_pillarbox = false;
             c->ws_last3d = g->frame_count;
-        } else if (covered >= 0.9f) {
+        } else if (covered >= 0.9f && g->frame_count - c->ws_last3d > 8) {
+            /* menus alternate 2D and 3D vblanks: wait before going back to 4:3 */
             c->ws_pillarbox = true;
         } else if (screen > 0.0f && area2d >= screen * 0.5f && g->frame_count - c->ws_last3d > NR_WS_KEEP_3D) {
             c->ws_pillarbox = true;
         }
         if (c->ws_pillarbox != before)
-            NR_DBG("render", "widescreen: vblank %llu shown as %s (%u projected triangles, 2D %.0f%% of the screen counting overlaps, %.0f%% covered, largest piece %.0f%%)",
+            NR_INFO("render", "widescreen: vblank %llu shown as %s (%u projected triangles, 2D %.0f%% of the screen counting overlaps, %.0f%% covered, largest piece %.0f%%)",
                      (unsigned long long)g->frame_count, c->ws_pillarbox ? "2D at 4:3" : "3D", n3d,
                      screen > 0.0f ? area2d * 100.0f / screen : 0.0f, covered * 100.0f, cover * 100.0f);
     }
