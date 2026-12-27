@@ -166,7 +166,9 @@ int main(int argc, char **argv)
     static nr_app a;
     static s16 pcm[4096 * 2];
     char disc[1024], logf[1024];
-    char *args[3];
+    char *args[24];
+    int nargs = 2, i;
+    bool sharp = false;
     const char *home;
     SDL_Window *win;
     SDL_Renderer *ren;
@@ -190,7 +192,6 @@ int main(int argc, char **argv)
     home = ".";
     SDL_strlcpy(disc, argc > 1 ? argv[1] : "disc/game.cue", sizeof(disc));
 #endif
-    (void)argc; (void)argv;
     win = SDL_CreateWindow("NASCAR Rumble", 960, 540, SDL_WINDOW_FULLSCREEN);
     ren = win ? SDL_CreateRenderer(win, NULL) : NULL;
     if (!ren) { SDL_Quit(); return 1; }
@@ -206,8 +207,12 @@ int main(int argc, char **argv)
     nr_paths_init();
     nr_log_set_file(logf);
     nr_options_default(&a.opt);
-    args[0] = "nrengine"; args[1] = disc; args[2] = "--widescreen";
-    if (!nr_options_parse(&a.opt, 3, args) || !nr_app_start(&a)) {
+    args[0] = "nrengine"; args[1] = disc;
+    for (i = 1; i < argc && nargs < 24; i++) {
+        if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
+        else args[nargs++] = argv[i];
+    }
+    if (!nr_options_parse(&a.opt, nargs, args) || !nr_app_start(&a)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "NASCAR Rumble", "Game gagal dimulai: disc tidak cocok atau rusak. Buka lagi untuk memilih disc.", NULL);
 #ifdef __ANDROID__
         SDL_RemovePath(disc); /* supaya bisa memilih ulang */
@@ -253,9 +258,9 @@ int main(int argc, char **argv)
                 tw = pw > 1024 ? pw : 1024; th = ph > 512 ? ph : 512;
                 tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XBGR8888, SDL_TEXTUREACCESS_STREAMING, tw, th);
             }
-            if (tex) { SDL_Rect r = { 0, 0, pw, ph }; SDL_UpdateTexture(tex, &r, px, pw * 4); }
+            if (tex) { SDL_Rect r = { 0, 0, pw, ph }; SDL_UpdateTexture(tex, &r, px, pw * 4); SDL_SetTextureScaleMode(tex, sharp ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR); }
         }
-        draw(ren, tex, pw, ph, !(a.rec && a.rec->display.pillarbox), down, fps);
+        draw(ren, tex, pw, ph, a.opt.gfx.widescreen && !(a.rec && a.rec->display.pillarbox), down, fps);
 
         now = SDL_GetTicksNS();
         if (++frames == 60) { fps = (float)(60e9 / (double)(now - mark)); mark = now; frames = 0; NR_INFO("perf", "%.1f fps", fps); }
