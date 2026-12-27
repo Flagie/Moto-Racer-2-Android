@@ -1,338 +1,40 @@
-<div align="center">
+# NASCAR Rumble Android (unofficial)
 
-# NR Engine — NASCAR Rumble Reimplementation Engine
+Android port of the NR Engine. No game data is included: you need your own
+NASCAR Rumble (USA, SLUS-01068) disc image (`.bin`).
 
-**A from-scratch C99 engine that runs NASCAR Rumble (PlayStation, 2000) natively on Windows and Linux, from your own copy of the game.**
+## What you need
+- A Windows PC with internet access
+- An arm64 Android phone, Android 9 or newer
 
-![Version](https://img.shields.io/badge/version-0.0.5--alpha-orange)
-![Stage](https://img.shields.io/badge/stage-alpha-red)
-![Platforms](https://img.shields.io/badge/platforms-Windows%207--11%20%7C%20Linux-blue)
-![Language](https://img.shields.io/badge/language-C99-lightgrey)
-![License](https://img.shields.io/badge/license-MIT-green)
-[![Security and regression](https://github.com/ChromusMaster/Nascar-Rumble-PC/actions/workflows/security.yml/badge.svg)](https://github.com/ChromusMaster/Nascar-Rumble-PC/actions/workflows/security.yml)
+## 1. Install the tools (once)
+1. Install [Android Studio](https://developer.android.com/studio) and finish
+   the first-run setup wizard.
+2. Open **More Actions > SDK Manager > SDK Tools** and tick
+   **Show Package Details**.
+3. Select these, then click **Apply** and accept the licenses:
+   - NDK (Side by side): **27.2.12479018**
+   - CMake: **3.22.1**
+   - Android SDK Platform-Tools
 
-</div>
+## 2. Build
+1. On this repository's GitHub page: **Code > Download ZIP**, then extract it.
+2. Open the extracted `android` folder, click the address bar, type
+   `powershell` and press Enter.
+3. Run:
 
----
+       powershell -ExecutionPolicy Bypass -File .\build.ps1
 
-> [!IMPORTANT]
-> This repository contains **no game data**: no executable, no disc image, no
-> textures, sounds, videos or text from the game, and **no PlayStation BIOS**
-> (the engine needs none). You need your own legal copy of
-> **NASCAR Rumble (USA, SLUS-01068)**. See [docs/LEGAL.md](docs/LEGAL.md).
+The first build takes a while. The result is `NascarRumble.apk` in the same
+folder. If it fails, open an issue and attach `build-log.txt`.
 
-> [!WARNING]
-> **Alpha software (0.0.5-alpha).** The game boots and plays a race, but
-> behaviour can still differ from the console. Full compatibility is not
-> claimed. Read [Current status](#current-status) before reporting a problem.
+## 3. Install and play
+- With USB debugging on and the phone connected, the script installs the APK
+  for you. (Enable it: Settings > About phone > tap **Build number** 7 times,
+  then Developer options > **USB debugging**.)
+- Otherwise copy the APK to the phone and open it.
+- On first launch, choose your `.bin` file. It is copied once into the app.
 
-## Contents
+Uninstalling the app also deletes your saves.
 
-- [What is this?](#what-is-this)
-- [Current status](#current-status)
-- [Why is there still a MIPS interpreter?](#why-is-there-still-a-mips-interpreter)
-- [Repository layout](#repository-layout)
-- [Requirements](#requirements)
-- [Building and running](#building-and-running)
-- [How it works](#how-it-works)
-- [Reporting problems](#reporting-problems)
-- [Documentation](#documentation)
-- [Credits and license](#credits-and-license)
-
-## What is this?
-
-NR Engine runs the original program of NASCAR Rumble (the `SLUS_010.68`
-executable read from *your* disc) on a PlayStation core written from
-scratch, and replaces game routines with native C code that is checked bit
-for bit against the original. Picture enhancements act only on what is
-shown: the console VRAM the game reads stays identical to the hardware's,
-and the test suite verifies it.
-
-| Layer | Implementation |
-|---|---|
-| CPU | interpreted MIPS R3000A with delay slots, COP0 exceptions, instruction-cache and memory timing |
-| GTE | bit-exact against 1 150 hardware test vectors |
-| GPU | software rasteriser with a drawing-time model; render command list for the enhanced renderers |
-| SPU | 24 voices, ADSR, reverb (with the console's resampling filters), CD audio input |
-| CD-ROM | data reads, CD-DA playback, XA-ADPCM, multi-track CUE sheets |
-| MDEC, DMA, timers, pads, memory cards | reimplemented from public documentation |
-| Kernel | high-level reimplementation (HLE): **no Sony BIOS used or needed** |
-| Native routines | the game's BS video decoder and the native race routines, verifiable with `--verify-natives` |
-
-| Program | Purpose |
-|---|---|
-| `nrlauncher` | settings, disc selection, starts the game |
-| `nrengine` | the engine window (started by the launcher) |
-| `nrengine_headless` | the same engine without a window, for tests and diagnostics |
-| `nrtool` | inspects your own image (identification, file CRCs, listing, disassembly, translation template) |
-| `nrtests` and `nr_*` | unit and regression tests |
-
-<p align="center">
-  <img src="docs/images/launcher-general.png" width="49%" alt="Launcher, General tab: disc detected and ready">
-  <img src="docs/images/launcher-graphics.png" width="49%" alt="Launcher, Graphics tab: renderer, internal resolution, SSAA, MSAA and FXAA">
-  <img src="docs/images/launcher-audio.png" width="49%" alt="Launcher, Audio tab: 3D audio, ray tracing, output rate">
-  <img src="docs/images/launcher-controls.png" width="49%" alt="Launcher, Controls tab: keyboard and controller buttons">
-</p>
-
-The pictures show the project's own launcher; captures of the game are
-deliberately not part of the repository.
-
-## Current status
-
-The playable engine still uses a MIPS interpreter. With the native race
-routines on (`engine.native_trials`), handwritten C99 and instruction-level
-models built from the user's own disc (the repository holds no translation
-of the game's code) cut the interpreted instructions by
-**89.5%** from boot through the start of a single-player race, with **zero**
-refused native calls and frames identical to the standard engine. See the
-[measurements and limits](docs/STATUS.md#native-race-checkpoint).
-
-| Milestone | Status |
-|---|:---:|
-| Boot without a BIOS (HLE kernel), legal screen, logos, intro video with audio in sync | ✅ |
-| Menus, car and track selection, loading screens | ✅ |
-| 3D race with AI cars, HUD, music and sound effects | ✅ |
-| Memory card saving and loading | ✅ |
-| Steady physics step (handling independent of frame drops) | ✅ |
-| Renderers: Direct3D 9/10/11/12, OpenGL 3.3, software; up to 8× resolution, 16× supersampling | ✅ |
-| Keyboard and generic USB controllers (system driver or direct HID), remapping | ✅ |
-| CD-DA and XA-ADPCM (not used by this game; synthetic tests only) | ✅ |
-| CHD disc images (MAME format, version 5: LZMA, deflate and FLAC CD codecs), read with the engine's own code | ✅ |
-| Mods: asset packs (textures, sound effects, music and speech, with a dump to start from), cheats, telemetry (F10) | ✅ |
-| 3D sound: the game's sounds placed around the camera (speakers, 5.1/7.1, headphones with HRTF), ray tracing on the track mesh (occlusion, echoes, reverb; surface materials from the track's textures), 48/96 kHz output; own engine or Valve's Steam Audio ([AUDIO.md](docs/AUDIO.md)) | ✅ |
-| Crash and error reports that say where to report | ✅ |
-| PGXP (sub-pixel vertices, perspective-correct textures) and widescreen 16:9 (wider view, HUD in proportion, menus at 4:3) | ✅ |
-| Upscalers: NVIDIA DLSS (RTX), AMD FSR 2/3 (any GPU), FSR 4 (RDNA 4), with frame generation: detection, settings and launcher options ready; renderer integration pending | 🔧 prepared |
-| Anti-aliasing: SSAA up to 16× (every renderer), MSAA 2x/4x/8x (GPU renderers), FXAA (every renderer) | ✅ |
-| AMD FSR 1.0 window scaling (any GPU; OpenGL, Direct3D 10–12) and AMD FidelityFX CAS sharpening (OpenGL, Direct3D 9–12), in builds made with AMD's code ([BUILD.md](docs/BUILD.md#amd-fidelityfx-fsr-10-and-cas)) | ✅ |
-| Anisotropic filtering up to 16x (GPU renderers): settings ready; shaders pending | 🔧 prepared |
-| Two-player split screen | Two scripted runs reached racing. Full races remain open. |
-| Full races to the results screen, championship, every track and car | one-lap race to the results validated; the rest ⏳ not walked through systematically |
-| Physical controller testing, Windows 7/8/11, clean `.deb` install | ⏳ |
-| GPU renderers honouring the console mask bit (pixel-identical to the software renderer at 1×; the game itself never turns it on) | ✅ |
-| PGXP and widescreen on the GPU renderers in a window: race on every GPU renderer, selection screens on Direct3D 12; a 16:9/4:3 flicker on the selection screens reported by the user was not reproduced yet | ✅ |
-
-Last verification (2026-12-23, branch `claude-features-v2`, Windows, GCC
-16.2 + SDL3 and MSVC, warnings as errors): every program builds, all test
-programs pass (10 with GCC, 9 with MSVC), and the game suite with the
-reference disc (3,139 checks with `NR_TEST_GEOMETRY=1`) reproduces the golden
-VRAM checksums (`boot400=9B2E1255`, `race5600=6FA475B2`,
-`race2p_early5600=EB4EC43C`, `race2p_late5600=B35925F2`). Every GPU renderer
-ran in a window: PGXP and widescreen in a race, the mask bit against the
-software renderer, and AMD FSR 1.0 / CAS in A/B captures at 1× and 4×
-(numbers in [GRAPHICS.md](docs/GRAPHICS.md#validation-2026-12-23-ab-captures)).
-The complete list of differences
-and pending work is in [docs/STATUS.md](docs/STATUS.md); the history is in
-[CHANGELOG.md](CHANGELOG.md).
-
-| Platform | Status |
-|---|---|
-| Windows 10 (x86-64) | built with MinGW-w64 GCC and SDL3; boot to race verified; every renderer starts |
-| Windows 7 SP1 / 8.x / 11 | supported by the code (Windows 7 API level); not tested on real hardware |
-| Linux (x86-64) | GCC and Clang, SDL3 or SDL2; unit tests and sanitizers pass in CI (2026-12-15); boot to race verified with OpenGL (Mesa) in earlier builds |
-| Debian 13 / Ubuntu 26.04 | `.deb` built for both; not yet installed on a clean system |
-| macOS | not supported |
-
-## Why is there still a MIPS interpreter?
-
-1. **The law.** Translating, decompiling or recompiling the game's
-   executable produces a work derived from the game's code. So the
-   repository never holds the game's code, its disassembly or any
-   translation of it ([docs/LEGAL.md](docs/LEGAL.md)); two files that were
-   register-level translations were removed on 2026-12-22.
-2. **What is already native.** Routines rewritten from what they do (never
-   from their instructions) and checked bit for bit against the original,
-   plus instruction-level models that decode the user's own disc at run
-   time. With them, a single-player race needs 89.5 % fewer interpreted
-   instructions from boot to the start of the race, with zero refused calls
-   and identical frames ([measurements](docs/STATUS.md#native-race-checkpoint)).
-3. **What is left, and why.** Rare routines, device routines (CD, pads,
-   timers, sound) and code the game loads from the disc while it runs. A
-   routine is replaced only when it is proven to behave exactly like the
-   original; until then the interpreter runs it, and it stays as the safety
-   net for anything not yet covered.
-4. **The way forward.** Cover the rest routine by routine, with input scripts
-   that reach every mode, until 100 %. A recompilation generated on the
-   user's PC from the user's own disc (like the local, private race map
-   already used for profiling) would stay in the build folder and never be
-   committed; whether to do it is the user's decision.
-
-## Repository layout
-
-```
-CMakeLists.txt          # build: core library, programs, tests, packaging
-memory.md               # rules and context for LLM assistants (AGENTS.md, CLAUDE.md point here)
-CHANGELOG.md            # version history
-src/
-  psx/                  # PlayStation core: CPU, GTE, GPU, SPU, MDEC, CD-ROM, DMA, timers, SIO, HLE kernel
-  native/               # native reimplementations of game routines
-  render/               # render command list, software renderer, PGXP, post-processing
-  platform/             # SDL frontend, OpenGL and Direct3D backends, system information
-  launcher/             # nrlauncher, localisation, embedded font
-  app/                  # options, game start, frame loop, headless runner, game state in RAM, audio output
-  audio/                # 3D sound: placement, head model, ray tracing on the track, optional Steam Audio
-  disc/                 # disc images (CUE/BIN, ISO, CHD), ISO9660, game identification, disc selection
-  formats/              # game file formats (CTRL, SWVR, LSC, BS, texture pages, track mesh)
-  mods/                 # translations, file replacement, asset packs, cheats
-  input/                # controllers, HID parser
-  common/               # files, configuration, paths, processes, crash reports
-  tools/nrtool.c        # disc inspection tool
-tests/                  # unit and regression tests (game tests need your disc)
-scripts/                # build, packaging and package-check scripts
-packaging/              # icons, .desktop entry, udev rule, Debian postinst
-mods/Language/          # example translation (project-written text only)
-docs/                   # documentation (English)
-```
-
-## Requirements
-
-- Windows 7 SP1 or newer (x86-64), or Linux (x86-64).
-- A C99 compiler (MinGW-w64 GCC, Clang or MSVC), CMake 3.16+, and the SDL3
-  (or SDL2 ≥ 2.0.18) development package for the launcher and the window.
-- Your own disc image of **NASCAR Rumble (USA)** (`.cue` + `.bin`, `.bin` or
-  `.iso`). Nothing else: no BIOS.
-
-## Building and running
-
-**1. Install the tools.** Windows, with [MSYS2](https://www.msys2.org/) (UCRT64):
-
-```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-sdl3
-```
-
-Debian/Ubuntu: `sudo apt install build-essential cmake libsdl3-dev`.
-
-**2. Build.** Development builds treat warnings as errors:
-
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNR_WERROR=ON
-cmake --build build
-ctest --test-dir build
-```
-
-`scripts/build.sh` (Linux/MSYS2) and `scripts\build_windows.bat C:\SDL3`
-(MinGW or Visual Studio with an SDL SDK) do the same. User and package builds
-leave `NR_WERROR` off, so a newer compiler cannot stop the build.
-
-**3. Add your disc.** Put the image in `gamedata/` next to `nrlauncher`, or
-choose it with **Browse...** in the launcher.
-
-**4. Run.** Start `nrlauncher`, adjust the settings and press **Play!**
-
-Default keys: arrows = D-pad, Z = ✕, X = ◯, A = ▢, S = △, Q/W/E/R =
-L1/R1/L2/R2, Enter = Start, Space = Select, Esc = pause/quit, F11 = full
-screen, F12 = screenshot (local, personal use). Controllers:
-[docs/CONTROLLERS.md](docs/CONTROLLERS.md).
-
-**Debian/Ubuntu package:** `scripts/build_deb.sh` (or
-`scripts\build_deb_docker.bat` on Windows with Docker) writes
-`dist/nrengine_0.0.5~alpha_<arch>.deb`; install it with
-`sudo apt install ./dist/nrengine_*.deb` and run `nrlauncher`.
-
-**Game tests:** `NR_DISC=<your .cue> build/nrtests` adds the regression tests
-with your disc (about 16 minutes). Everything else, including the CMake
-options, is in [docs/BUILD.md](docs/BUILD.md) and [docs/TESTS.md](docs/TESTS.md).
-
-## How it works
-
-```mermaid
-flowchart LR
-    disc[("Your disc image<br/>(.cue/.bin/.iso/.chd)")] --> core
-    subgraph core["nrcore (C99, no dependencies)"]
-        cpu["R3000A CPU<br/>+ GTE (COP2)"]
-        hle["HLE kernel<br/>(no BIOS)"]
-        hw["GPU · SPU · MDEC<br/>CD-ROM · DMA · timers · pads"]
-        native["Native C routines<br/>(verified bit-exact)"]
-        cpu <--> hle
-        cpu <--> hw
-        cpu <--> native
-    end
-    core --> rlist["Render command list"]
-    rlist --> render["Renderers<br/>D3D9/10/11/12 · OpenGL · software"]
-    core --> audio["Audio output<br/>(console stereo, or 3D sound<br/>with ray tracing)"]
-    audio --> sdl["SDL audio"]
-    launcher["nrlauncher<br/>(settings)"] --> engine["nrengine<br/>(window)"]
-    engine --> core
-```
-
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
-[docs/NATIVE.md](docs/NATIVE.md).
-
-## Reporting problems
-
-When a program crashes it writes `<program>-crash-<date>.txt` in the settings
-folder (launcher → Advanced → **Open settings folder**), and when errors were
-logged `nrengine.log` ends with a short summary. Both name the address to
-report to: the issues page of the repository the program was built from (a
-build from a fork points to that fork).
-
-Open a new issue there with:
-
-- the crash report and `nrengine.log`;
-- the version shown at the bottom of the launcher, your system, CPU, GPU and
-  the renderer selected;
-- the steps that lead to the problem.
-
-Do **not** attach disc images, files from the disc, memory cards, save
-states, RAM/VRAM dumps, BIOS files or game screenshots beyond what shows the
-problem.
-
-## Documentation
-
-- [docs/BUILD.md](docs/BUILD.md) — dependencies, building on Windows and Linux, CMake options, `.deb`
-- [docs/CONFIG.md](docs/CONFIG.md) — launcher, disc selection, file locations, `nrengine.ini`, command line
-- [docs/GRAPHICS.md](docs/GRAPHICS.md) — renderers, resolution, anti-aliasing, effects, tone curves, frame rate
-- [docs/CONTROLLERS.md](docs/CONTROLLERS.md) — keyboard, controllers, remapping, Linux udev rule
-- [docs/MODS.md](docs/MODS.md) and [docs/TRANSLATIONS.md](docs/TRANSLATIONS.md) — `mods/` folder, language packs, file replacement, asset packs, cheats
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — modules, layers, execution flow
-- [docs/NATIVE.md](docs/NATIVE.md) — native routines and how they are verified
-- [docs/AUDIO.md](docs/AUDIO.md) — output quality, 3D sound and ray-traced acoustics
-- [docs/FORMATS.md](docs/FORMATS.md) — disc images (CHD) and game file formats documented so far
-- [docs/RAM_MAP.md](docs/RAM_MAP.md) — the game's data in RAM used for telemetry, tests and cheats
-- [docs/CODE.md](docs/CODE.md) — reference of public functions and types
-- [docs/STATUS.md](docs/STATUS.md) — what is implemented and validated, differences, pending work
-- [docs/TESTS.md](docs/TESTS.md) — automated tests and diagnostics
-- [docs/LEGAL.md](docs/LEGAL.md) — what is never distributed and why
-- [CHANGELOG.md](CHANGELOG.md) — version history
-- [memory.md](memory.md) — project rules for contributors and LLM assistants
-- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) — third-party code and references
-
-## Credits and license
-
-- **psx-spx** (Martin Korth / nocash and contributors) — PlayStation hardware documentation.
-- **ps1-tests** by Jakub Czekański — hardware test vectors.
-- **OpenBIOS** from PCSX-Redux — reference for the memory-card event sequence.
-- **SDL** — windowing, input and audio (zlib licence).
-- **stb_truetype** by Sean Barrett — launcher text rendering (public domain / MIT).
-- REDRIVER2, the Silent Hill PC port and PS2Recomp were consulted for how
-  reimplementation projects are organised; no code from them is used.
-
-### Acknowledgements
-
-Ideas taken from other projects, implemented here with this project's own
-code (no code was copied, so a later change of their licences does not affect
-this repository):
-
-- **[RecompOne](https://github.com/BlackLabelHQ/RecompOne)** (BlackLabelHQ) —
-  asset packs that replace textures and sounds by a hash of what the game
-  hands to the hardware, and a CHD reader that served as a reference for the
-  engine's own one.
-- **[nascar-rumble-modsdk](https://github.com/andreigor17/nascar-rumble-modsdk)**
-  (andreigor17) — notes on the game's texture pages, track centre line, car
-  roster and RAM map, each checked again on this engine
-  ([FORMATS.md](docs/FORMATS.md), [RAM_MAP.md](docs/RAM_MAP.md)).
-- **MAME** — the CHD format; `chdman` was used to make test images.
-- **[Steam Audio](https://github.com/ValveSoftware/steam-audio)** (Valve,
-  Apache-2.0) — optional second engine of the 3D sound, loaded at run time;
-  its SDK is not part of this repository.
-- **FXAA** (Timothy Lottes, NVIDIA) — the method of the FXAA option,
-  written here from its published description (`src/render/fxaa.c`).
-
-NR Engine is an unofficial fan project, not affiliated with, sponsored or
-endorsed by Electronic Arts, NASCAR or Sony Interactive Entertainment.
-NASCAR, NASCAR Rumble, EA SPORTS and PlayStation are trademarks of their
-respective owners. No game content and no BIOS are distributed.
-
-The project's own code, the NREngine Sans font and the icons are released
-under the [MIT licence](LICENSE); third-party components are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Android port by Flagie. Engine by ChromusMaster, MIT License.
