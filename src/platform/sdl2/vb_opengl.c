@@ -98,7 +98,7 @@ typedef struct {
 } gtex;
 
 /* GP_CAS.. are the AMD passes, built only when their setting is on */
-enum { GP_PRIM, GP_UPLOAD, GP_COPY, GP_FILL, GP_RESOLVE, GP_PRESENT, GP_OVERLAY, GP_FXAA, GP_BASE, GP_CAS = GP_BASE, GP_EASU, GP_RCAS, GP_COUNT };
+enum { GP_PRIM, GP_UPLOAD, GP_COPY, GP_FILL, GP_RESOLVE, GP_PRESENT, GP_OVERLAY, GP_FXAA, GP_BASE, GP_CAS = GP_BASE, GP_EASU, GP_RCAS, GP_PRIM_FBF, GP_COUNT };
 enum { NR_GL_UP_POOL = 16, NR_GL_VBO_VERTS = 65536 };
 
 typedef struct {
@@ -121,6 +121,7 @@ typedef struct {
     int win_w, win_h;
     int max_tex;
     bool glsl420;                 /* the context accepts #version 420 */
+    bool has_fbf;                 /* GL_EXT_shader_framebuffer_fetch available */
     bool cas_tried, fsr_tried;    /* AMD programs built once, when first enabled */
     nr_gfx_settings s;
     nr_gcb cbd;
@@ -325,6 +326,14 @@ static void quad_draw(glb *d, int prog, GLuint tex, int x0, int y0, int x1, int 
 static void op_draw(void *ctx, const nr_gvtx *v, int n, int pass, int mode, const int sc[4])
 {
     glb *d = (glb *)ctx;
+    if (pass == 2 && d->has_fbf) {
+        d->cbd.pass[0] = 0.0f;
+        use(d, GP_PRIM_FBF, d->vread.tex);
+        blend(d, -1);
+        scissor(d, sc[0], sc[1], sc[2], sc[3]);
+        draw_verts(d, v, n);
+        return;
+    }
     d->cbd.pass[0] = (float)pass;
     use(d, GP_PRIM, d->vread.tex);
     blend(d, pass ? (mode & 3) : -1);
@@ -584,6 +593,20 @@ static bool gl_init(nr_vbackend *b, void *window, const nr_gfx_settings *s, char
         d->glsl420 = major > 4 || (major == 4 && minor >= 2);
     }
     for (i = 0; i < GP_BASE; i++) if (!make_program(d, i, entries[i], err, n)) return false;
+#ifdef NR_GLES
+    {
+        const char *exts = (const char *)GL.GetString(GL_EXTENSIONS);
+        if (exts && strstr(exts, "GL_EXT_shader_framebuffer_fetch")) {
+            char fbf_err[700];
+            if (link_program(d, GP_PRIM_FBF, k_glsl_fs_prim_fbf, "ps_prim_fbf", fbf_err, sizeof(fbf_err))) {
+                d->has_fbf = true;
+                NR_INFO("video", "single-pass semi-transparency enabled (GL_EXT_shader_framebuffer_fetch)");
+            } else {
+                NR_WARN("video", "framebuffer fetch shader failed, using 2-pass: %s", fbf_err);
+            }
+        }
+    }
+#endif
     GL.GenVertexArrays(1, &d->vao);
     GL.BindVertexArray(d->vao);
     GL.GenBuffers(1, &d->vbo);
@@ -608,6 +631,7 @@ static bool gl_init(nr_vbackend *b, void *window, const nr_gfx_settings *s, char
     snprintf(b->description, sizeof(b->description), "OpenGL %s, %s", (const char *)GL.GetString(GL_VERSION),
              (const char *)GL.GetString(GL_RENDERER));
     nr_gpu_replay_init(&d->rp);
+    d->rp.single_pass_semi = d->has_fbf;
     d->ops.ctx = d;
     d->ops.draw = op_draw; d->ops.upload = op_upload; d->ops.fill = op_fill; d->ops.copy = op_copy; d->ops.refresh = op_refresh;
     nr_sdl_gl_size(d->win, &d->win_w, &d->win_h);
