@@ -215,7 +215,7 @@ public class LauncherActivity extends Activity {
             option(rows, t("Smooth scaling", "Gambar halus"), "smooth", 1, off, on);
         } else if (tab == 1) {
             option(rows, "Renderer", "gpu", 0, "CPU", "GPU (beta)");
-            option(rows, t("Display API", "API tampilan"), "api", 0, "Auto", "OpenGL", "Vulkan");
+            // Display API (Vulkan) hidden until a native Vulkan backend exists; OpenGL ES 3.2 is locked at 60 FPS.
             option(rows, t("Texture filter", "Filter tekstur"), "filter", 0, off, "1", "2");
             option(rows, "Anti-aliasing", "aa", 0, off, "2x", "4x");
             option(rows, "PGXP", "pgxp", 0, off, on);
@@ -235,7 +235,14 @@ public class LauncherActivity extends Activity {
             action(rows, "Save game", t("Export", "Ekspor"), () -> create(SAVE_OUT, "memcard1.mcd"));
             action(rows, "Save game", t("Import", "Impor"), this::confirmImport);
             action(rows, "Disc image", t("Replace", "Ganti"), this::pick);
-            action(rows, t("Debug log", "Log debug"), t("Save", "Simpan"), () -> create(LOG_OUT, "nrengine.log"));
+            boolean logOn = getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) != 0;
+            action(rows, t("Debug log", "Log debug"), logOn ? on : off, () -> {
+                getSharedPreferences("rumble", MODE_PRIVATE).edit().putInt("debug_log", logOn ? 0 : 1).apply();
+                build();
+            });
+            if (logOn) {
+                action(rows, t("Save log", "Simpan log"), t("Save", "Simpan"), () -> create(LOG_OUT, "nrengine.log"));
+            }
         }
         LinearLayout body = new LinearLayout(this);
         body.addView(scroll(tabs), new LinearLayout.LayoutParams(dp(170), -1));
