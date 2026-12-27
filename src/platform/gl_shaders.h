@@ -160,6 +160,8 @@ static const char k_glsl_fs_common[] =
 "vec4 ps_present() {\n"
 "  vec2 px = floor(fragpos()) - g_pmisc.zw; vec2 uv = (px + 0.5) / g_psize.zw;\n"
 "  int fx = int(g_pfx.y); float k = g_pfx.z; vec3 c;\n"
+"  if (fx == 0 && g_pfx.w < 0.5 && g_pgrade.x == 0.0 && g_pgrade.y == 1.0 && g_pgrade.z == 1.0 && g_pgrade.w == 1.0)\n"
+"    return vec4(sample_src(uv), 1.0);\n"
 "  if (fx == 1) { vec2 cc = uv - 0.5; float rr = dot(cc, cc); uv = 0.5 + cc * (1.0 + 0.08 * k * rr);\n"
 "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0, 0.0, 0.0, 1.0); }\n"
 "  c = sample_src(uv);\n"
