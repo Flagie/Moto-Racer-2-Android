@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include "app/app.h"
 #include "common/paths.h"
+#include "render/rlist.h"
 
 #define FPS (53693175.0 / (3413.0 * 263.0))
 
@@ -62,15 +63,17 @@ static u16 read_gamepad(SDL_Gamepad *g)
     return m;
 }
 
-static void draw(SDL_Renderer *ren, SDL_Texture *tex, int pw, int ph, u16 down, float fps)
+static void draw(SDL_Renderer *ren, SDL_Texture *tex, int pw, int ph, bool wide, u16 down, float fps)
 {
     int w, h, i;
     SDL_FRect src = { 0, 0, (float)pw, (float)ph }, dst;
     SDL_GetRenderOutputSize(ren, &w, &h);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
-    dst.h = (float)h; dst.w = h * 4.0f / 3.0f;
-    if (dst.w > w) { dst.w = (float)w; dst.h = w * 0.75f; }
+    /* 3D balapan 16:9; menu dan video tetap 4:3 supaya tidak gepeng */
+    float ar = wide ? 16.0f / 9.0f : 4.0f / 3.0f;
+    dst.h = (float)h; dst.w = h * ar;
+    if (dst.w > w) { dst.w = (float)w; dst.h = w / ar; }
     dst.x = (w - dst.w) / 2; dst.y = (h - dst.h) / 2;
     if (tex) SDL_RenderTexture(ren, tex, &src, &dst);
     for (i = 0; i < NB; i++) {
@@ -163,7 +166,7 @@ int main(int argc, char **argv)
     static nr_app a;
     static s16 pcm[4096 * 2];
     char disc[1024], logf[1024];
-    char *args[2];
+    char *args[3];
     const char *home;
     SDL_Window *win;
     SDL_Renderer *ren;
@@ -198,12 +201,13 @@ int main(int argc, char **argv)
         return 1;
     }
 #endif
+    SDL_SetWindowFullscreen(win, true); /* pulihkan setelah pemilih file */
     SDL_snprintf(logf, sizeof(logf), "%s/nrengine.log", home);
     nr_paths_init();
     nr_log_set_file(logf);
     nr_options_default(&a.opt);
-    args[0] = "nrengine"; args[1] = disc;
-    if (!nr_options_parse(&a.opt, 2, args) || !nr_app_start(&a)) {
+    args[0] = "nrengine"; args[1] = disc; args[2] = "--widescreen";
+    if (!nr_options_parse(&a.opt, 3, args) || !nr_app_start(&a)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "NASCAR Rumble", "Game gagal dimulai: disc tidak cocok atau rusak. Buka lagi untuk memilih disc.", NULL);
 #ifdef __ANDROID__
         SDL_RemovePath(disc); /* supaya bisa memilih ulang */
@@ -251,7 +255,7 @@ int main(int argc, char **argv)
             }
             if (tex) { SDL_Rect r = { 0, 0, pw, ph }; SDL_UpdateTexture(tex, &r, px, pw * 4); }
         }
-        draw(ren, tex, pw, ph, down, fps);
+        draw(ren, tex, pw, ph, !(a.rec && a.rec->display.pillarbox), down, fps);
 
         now = SDL_GetTicksNS();
         if (++frames == 60) { fps = (float)(60e9 / (double)(now - mark)); mark = now; frames = 0; NR_INFO("perf", "%.1f fps", fps); }
