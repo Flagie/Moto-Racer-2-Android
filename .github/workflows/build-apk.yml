@@ -35,22 +35,15 @@ jobs:
 
       - name: Tanda tangani dengan kunci tetap
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KUNCI: ${{ secrets.KUNCI_APK }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
-            echo "::error::Secret KEYSTORE_BASE64, KEYSTORE_PASSWORD, atau KEY_ALIAS belum diisi"
-            exit 1
-          fi
-          export KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kunci.jks"
+          test -n "$KUNCI" || { echo "::error::Secret KUNCI_APK belum diisi"; exit 1; }
+          echo "$KUNCI" | base64 -d > "$RUNNER_TEMP/kunci.p12"
           SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           APK=android/app/build/outputs/apk/debug/app-debug.apk
-          "$SIGNER" sign --ks "$RUNNER_TEMP/kunci.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD "$APK"
+          "$SIGNER" sign --ks "$RUNNER_TEMP/kunci.p12" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android "$APK"
           "$SIGNER" verify --print-certs "$APK"
-          rm "$RUNNER_TEMP/kunci.jks"
+          rm "$RUNNER_TEMP/kunci.p12"
 
       - name: Beri nama APK sesuai versi
         run: cp android/app/build/outputs/apk/debug/app-debug.apk "NascarRumble-v1.0.${{ github.run_number }}.apk"
