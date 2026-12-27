@@ -294,20 +294,9 @@ static void blend(glb *d, int mode)
 
 static void draw_verts(glb *d, const nr_gvtx *v, int n)
 {
-    size_t bytes = (size_t)n * sizeof(nr_gvtx);
     if (n <= 0) return;
-    if (n > d->vbo_cap) {
-        d->vbo_cap = n * 2;
-        d->vbo_off = 0;
-        GL.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)d->vbo_cap * sizeof(nr_gvtx)), NULL, GL_STREAM_DRAW);
-    } else if (d->vbo_off + n > d->vbo_cap) {
-        /* orphan the ring buffer instead of stalling on in-flight GPU draws */
-        d->vbo_off = 0;
-        GL.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)d->vbo_cap * sizeof(nr_gvtx)), NULL, GL_STREAM_DRAW);
-    }
-    GL.BufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)d->vbo_off * sizeof(nr_gvtx)), (GLsizeiptr)bytes, v);
-    GL.DrawArrays(GL_TRIANGLES, d->vbo_off, n);
-    d->vbo_off += n;
+    GL.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)n * sizeof(nr_gvtx)), v, GL_STREAM_DRAW);
+    GL.DrawArrays(GL_TRIANGLES, 0, n);
 }
 
 static void quad_draw(glb *d, int prog, GLuint tex, int x0, int y0, int x1, int y1)
