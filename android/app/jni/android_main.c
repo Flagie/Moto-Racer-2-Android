@@ -306,7 +306,9 @@ int main(int argc, char **argv)
     SDL_SetWindowFullscreen(win, true); /* pulihkan setelah pemilih file */
     SDL_snprintf(logf, sizeof(logf), "%s/nrengine.log", home);
     nr_paths_init();
-    nr_log_set_file(logf);
+    /* log ke file hanya kalau Log debug = On di launcher */
+    for (i = 1; i < argc; i++)
+        if (!SDL_strcmp(argv[i], "--log")) nr_log_set_file(logf);
     NR_INFO("render", "display API: %s", SDL_GetRendererName(ren));
     nr_options_default(&a.opt);
     args[0] = "nrengine"; args[1] = disc;
@@ -314,6 +316,7 @@ int main(int argc, char **argv)
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
         else if (!SDL_strcmp(argv[i], "--gpu")) gpu = true;
+        else if (!SDL_strcmp(argv[i], "--log")) continue; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--present") && i + 1 < argc) i++; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--wide-aspect") && i + 1 < argc) {
             int n = SDL_atoi(argv[++i]);
