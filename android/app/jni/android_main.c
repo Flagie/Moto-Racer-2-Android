@@ -252,6 +252,8 @@ int main(int argc, char **argv)
         SDL_Quit();
         return 1;
     }
+    /* pasang setelan gambar: tanpa ini resolusi, widescreen, PGXP, dll. diabaikan */
+    nr_app_set_gfx(&a, &a.opt.gfx);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     au = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
     if (au) SDL_ResumeAudioStreamDevice(au);

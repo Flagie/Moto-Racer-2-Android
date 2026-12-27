@@ -28,6 +28,9 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
+        android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); // isi area notch
+        lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(lp);
         touch = new RumbleTouchOverlay(this);
         addContentView(touch, new android.view.ViewGroup.LayoutParams(-1, -1));
         poll.post(watchPad);
