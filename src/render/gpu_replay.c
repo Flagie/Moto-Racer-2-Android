@@ -133,19 +133,27 @@ static void refresh_raw(nr_gpu_replay_state *st, const nr_gpu_ops *ops, int x0, 
 {
     int tx0 = x0 >> 6, tx1 = (x1 - 1) >> 6;
     int ty0 = y0 >> 5, ty1 = (y1 - 1) >> 5, ty;
-    u16 xm = tile_mask(tx0, tx1), hit_cols = 0;
+    u16 xm = tile_mask(tx0, tx1), hit_cols = 0, all_cols = 0;
     int min_ty = 16, max_ty = -1, min_tx = 16, max_tx = -1, tx;
     for (ty = ty0; ty <= ty1; ty++) {
-        u16 m = st->dirty_rows[ty] & xm;
+        if (st->dirty_rows[ty] & xm) {
+            hit_cols = 1;
+            break;
+        }
+    }
+    if (!hit_cols) return;
+    /* coalesce all currently dirty tiles into one CopyTexSubImage2D to avoid
+     * repeated render-pass breaks on tile-based GPUs (Adreno) */
+    for (ty = 0; ty < 16; ty++) {
+        u16 m = st->dirty_rows[ty];
         if (m) {
-            hit_cols |= m;
+            all_cols |= m;
             if (ty < min_ty) min_ty = ty;
             if (ty > max_ty) max_ty = ty;
         }
     }
-    if (!hit_cols) return;
-    for (tx = tx0; tx <= tx1; tx++) {
-        if (hit_cols & (1u << tx)) {
+    for (tx = 0; tx < 16; tx++) {
+        if (all_cols & (1u << tx)) {
             if (tx < min_tx) min_tx = tx;
             if (tx > max_tx) max_tx = tx;
         }
@@ -155,10 +163,8 @@ static void refresh_raw(nr_gpu_replay_state *st, const nr_gpu_ops *ops, int x0, 
     st->refreshes++;
     nr_replay_copies++;
     nr_replay_copy_pixels += (u64)((max_tx + 1 - min_tx) << 6) * (u64)((max_ty + 1 - min_ty) << 5);
-    {
-        u16 cm = (u16)~tile_mask(min_tx, max_tx);
-        for (ty = min_ty; ty <= max_ty; ty++) st->dirty_rows[ty] &= cm;
-    }
+    memset(st->dirty_rows, 0, sizeof(st->dirty_rows));
+    st->dirty = false;
 }
 
 static void refresh_x(nr_gpu_replay_state *st, const nr_gpu_ops *ops, int x0, int y0, int x1, int y1)
