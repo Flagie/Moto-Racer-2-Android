@@ -47,6 +47,7 @@ static nr_gvtx *grow(nr_gpu_replay_state *st, int n)
 
 u64 nr_replay_draws, nr_replay_copies, nr_replay_copy_pixels;
 u64 nr_replay_opaque_draws, nr_replay_semi_tex_draws;
+u64 nr_replay_copy_tex, nr_replay_copy_clut, nr_replay_copy_mask, nr_replay_copy_rcopy;
 
 static void flush(nr_gpu_replay_state *st, const nr_gpu_ops *ops)
 {
@@ -399,14 +400,14 @@ void nr_gpu_replay(nr_gpu_replay_state *st, const nr_rlist *l, const nr_gfx_sett
                     tx0 = c->tp_x; tx1 = c->tp_x + tw;
                     ty0 = c->tp_y; ty1 = c->tp_y + 256;
                 }
-                if (hits(st, tx0, ty0, tx1, ty1)) refresh_rect(st, ops, tx0, ty0, tx1, ty1);
+                if (hits(st, tx0, ty0, tx1, ty1)) { u64 _c = nr_replay_copies; refresh_rect(st, ops, tx0, ty0, tx1, ty1); nr_replay_copy_tex += nr_replay_copies - _c; }
                 if (c->tp_mode < 2 && hits(st, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16), c->clut_y + 1))
-                    refresh_rect(st, ops, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16), c->clut_y + 1);
+                    { u64 _c = nr_replay_copies; refresh_rect(st, ops, c->clut_x, c->clut_y, c->clut_x + (c->tp_mode ? 256 : 16), c->clut_y + 1); nr_replay_copy_clut += nr_replay_copies - _c; }
             }
             prim_bounds(c, &x0, &y0, &x1, &y1);
             /* the mask bit check reads the destination from the read copy,
              * earlier primitives of the batch included */
-            if ((c->flags & RF_CHECK_MASK) && x0 < x1 && y0 < y1 && hits(st, x0, y0, x1, y1)) refresh_rect(st, ops, x0, y0, x1, y1);
+            if ((c->flags & RF_CHECK_MASK) && x0 < x1 && y0 < y1 && hits(st, x0, y0, x1, y1)) { u64 _c = nr_replay_copies; refresh_rect(st, ops, x0, y0, x1, y1); nr_replay_copy_mask += nr_replay_copies - _c; }
             emit_prim(st, c, s, sx, sy, ops);
             if (x0 < x1 && y0 < y1) mark(st, x0, y0, x1, y1);
             break;
@@ -433,9 +434,9 @@ void nr_gpu_replay(nr_gpu_replay_state *st, const nr_rlist *l, const nr_gfx_sett
         case R_COPY:
             flush(st, ops);
             if (hits(st, c->sx, c->sy, c->sx + c->w, c->sy + c->h))
-                refresh_rect(st, ops, c->sx, c->sy, c->sx + c->w, c->sy + c->h);
+                { u64 _c = nr_replay_copies; refresh_rect(st, ops, c->sx, c->sy, c->sx + c->w, c->sy + c->h); nr_replay_copy_rcopy += nr_replay_copies - _c; }
             if ((c->flags & RF_CHECK_MASK) && hits(st, c->x, c->y, c->x + c->w, c->y + c->h))
-                refresh_rect(st, ops, c->x, c->y, c->x + c->w, c->y + c->h);
+                { u64 _c = nr_replay_copies; refresh_rect(st, ops, c->x, c->y, c->x + c->w, c->y + c->h); nr_replay_copy_mask += nr_replay_copies - _c; }
             ops->copy(ops->ctx, c->sx, c->sy, c->x, c->y, c->w, c->h,
                       ((c->flags & RF_SET_MASK) ? GC_SETMASK : 0) | ((c->flags & RF_CHECK_MASK) ? GC_CHECKMASK : 0));
             mark(st, c->x, c->y, c->x + c->w, c->y + c->h);

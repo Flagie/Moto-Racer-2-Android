@@ -432,13 +432,18 @@ int main(int argc, char **argv)
                         g, s, r, AVG_MS(st.emu) - g - s - r);
                 nr_prof_gpu = nr_prof_spu = nr_prof_swr = 0;
                 if (gpu) {
-                    NR_INFO("gpu", "per frame: draw %llu (opak %llu semi-tex %llu) salin-vram %llu (%llu ribu piksel)",
+                    NR_INFO("gpu", "per frame: draw %llu (opak %llu semi-tex %llu) salin-vram %llu [tex %llu clut %llu mask %llu copy %llu] (%llu ribu piksel)",
                             (unsigned long long)(nr_replay_draws / 60),
                             (unsigned long long)(nr_replay_opaque_draws / 60),
                             (unsigned long long)(nr_replay_semi_tex_draws / 60),
                             (unsigned long long)(nr_replay_copies / 60),
+                            (unsigned long long)(nr_replay_copy_tex / 60),
+                            (unsigned long long)(nr_replay_copy_clut / 60),
+                            (unsigned long long)(nr_replay_copy_mask / 60),
+                            (unsigned long long)(nr_replay_copy_rcopy / 60),
                             (unsigned long long)(nr_replay_copy_pixels / 60000));
                     nr_replay_draws = nr_replay_opaque_draws = nr_replay_semi_tex_draws = nr_replay_copies = nr_replay_copy_pixels = 0;
+                    nr_replay_copy_tex = nr_replay_copy_clut = nr_replay_copy_mask = nr_replay_copy_rcopy = 0;
                 }
             }
 #ifdef __linux__

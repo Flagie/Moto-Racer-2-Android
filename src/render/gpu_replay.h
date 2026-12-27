@@ -47,6 +47,7 @@ typedef struct {
  * draw calls, read-copy updates and the native pixels those updates cover */
 extern u64 nr_replay_draws, nr_replay_copies, nr_replay_copy_pixels;
 extern u64 nr_replay_opaque_draws, nr_replay_semi_tex_draws;
+extern u64 nr_replay_copy_tex, nr_replay_copy_clut, nr_replay_copy_mask, nr_replay_copy_rcopy;
 
 typedef struct {
     nr_gvtx *v;
