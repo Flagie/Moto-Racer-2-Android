@@ -211,9 +211,10 @@ public class LauncherActivity extends Activity {
             });
             option(rows, t("Resolution", "Resolusi"), "res", 0, "1x", "2x", "3x", "4x");
             option(rows, t("Aspect ratio", "Rasio layar"), "aspect", 2, "4:3", "16:9", "20:9", "21:9");
-            option(rows, t("Stretch to screen", "Stretch penuh"), "stretch", 1, off, on);
+            option(rows, t("Stretch to screen", "Stretch penuh"), "stretch", 0, off, on);
             option(rows, t("Smooth scaling", "Gambar halus"), "smooth", 1, off, on);
         } else if (tab == 1) {
+            option(rows, t("Display API", "API tampilan"), "api", 0, "Auto", "OpenGL", "Vulkan");
             option(rows, t("Texture filter", "Filter tekstur"), "filter", 0, off, "1", "2");
             option(rows, "Anti-aliasing", "aa", 0, off, "2x", "4x");
             option(rows, "PGXP", "pgxp", 0, off, on);

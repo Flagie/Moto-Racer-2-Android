@@ -47,7 +47,7 @@ public class GameActivity extends SDLActivity {
             a.add("--wide-aspect");
             a.add(new String[] { "16", "20", "21" }[aspect - 1]);
         }
-        if (p.getInt("stretch", 1) == 1) a.add("--stretch");
+        if (p.getInt("stretch", 0) == 1) a.add("--stretch");
         a.add("--internal-res");
         a.add(String.valueOf(p.getInt("res", 0) + 1));
         a.add("--filter");
@@ -57,6 +57,8 @@ public class GameActivity extends SDLActivity {
         if (p.getInt("color", 0) == 1) a.add("--true-color");
         if (p.getInt("dither", 1) == 0) a.add("--no-dither");
         if (p.getInt("smooth", 1) == 0) a.add("--sharp");
+        int api = p.getInt("api", 0); // 0 = otomatis, 1 = OpenGL ES, 2 = Vulkan
+        if (api > 0) { a.add("--present"); a.add(api == 1 ? "opengles2" : "vulkan"); }
         return a.toArray(new String[0]);
     }
 

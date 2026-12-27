@@ -112,7 +112,7 @@ static void draw(SDL_Renderer *ren, SDL_Texture *tex, int pw, int ph, bool wide,
 #endif
     SDL_SetRenderDrawColor(ren, 255, 255, 255, 200);
     SDL_SetRenderScale(ren, h / 360.0f, h / 360.0f);
-    SDL_RenderDebugTextFormat(ren, 12, 4, "%.0f FPS", fps); /* pojok kiri atas */
+    SDL_RenderDebugTextFormat(ren, 12, 4, "%.0f FPS %s", fps, SDL_GetRendererName(ren)); /* pojok kiri atas */
     SDL_SetRenderScale(ren, 1, 1);
     SDL_RenderPresent(ren);
 }
@@ -194,6 +194,7 @@ int main(int argc, char **argv)
     char *args[24];
     int nargs = 2, i;
     bool sharp = false;
+    const char *api = NULL;
     const char *home;
     SDL_Window *win;
     SDL_Renderer *ren;
@@ -218,7 +219,11 @@ int main(int argc, char **argv)
     SDL_strlcpy(disc, argc > 1 ? argv[1] : "disc/game.cue", sizeof(disc));
 #endif
     win = SDL_CreateWindow("NASCAR Rumble", 960, 540, SDL_WINDOW_FULLSCREEN);
-    ren = win ? SDL_CreateRenderer(win, NULL) : NULL;
+    /* API penampil gambar dari menu; kalau HP tidak mendukung, pakai otomatis */
+    for (i = 1; i + 1 < argc; i++)
+        if (!SDL_strcmp(argv[i], "--present")) api = argv[i + 1];
+    ren = win ? SDL_CreateRenderer(win, api) : NULL;
+    if (!ren && win && api) ren = SDL_CreateRenderer(win, NULL);
     if (!ren) { SDL_Quit(); return 1; }
 #ifdef __ANDROID__
     if (!SDL_GetPathInfo(disc, NULL) && !import_disc(ren, home, disc)) {
@@ -231,11 +236,13 @@ int main(int argc, char **argv)
     SDL_snprintf(logf, sizeof(logf), "%s/nrengine.log", home);
     nr_paths_init();
     nr_log_set_file(logf);
+    NR_INFO("render", "display API: %s", SDL_GetRendererName(ren));
     nr_options_default(&a.opt);
     args[0] = "nrengine"; args[1] = disc;
     for (i = 1; i < argc && nargs < 24; i++) {
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
+        else if (!SDL_strcmp(argv[i], "--present") && i + 1 < argc) i++; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--wide-aspect") && i + 1 < argc) {
             int n = SDL_atoi(argv[++i]);
             if (n == 20) { nr_ws_num = 3; nr_ws_den = 5; wide_ar = 20.0f / 9.0f; }
