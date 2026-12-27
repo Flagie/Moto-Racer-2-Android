@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "common/prof.h"
 
 #define SPU_SAMPLE_CYCLES 768u   /* 33868800 / 44100 */
 #define SPU_BATCH 32u
@@ -732,13 +733,20 @@ static void generate_sample(psx *p)
     if (RND(p)->on) render_finish(p);
 }
 
-static void sync(psx *p)
+static void sync_run(psx *p)
 {
     spu_ext *x = X(p);
     while (p->cycles - x->last_sync >= SPU_SAMPLE_CYCLES) {
         generate_sample(p);
         x->last_sync += SPU_SAMPLE_CYCLES;
     }
+}
+
+static void sync(psx *p)
+{
+    uint64_t t = nr_prof_now();
+    sync_run(p);
+    nr_prof_spu += nr_prof_now() - t;
 }
 
 void spu_event(psx *p)

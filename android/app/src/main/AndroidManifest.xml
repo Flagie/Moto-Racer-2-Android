@@ -73,6 +73,9 @@
         android:theme="@style/AppTheme"
         android:hardwareAccelerated="true" >
 
+        <!-- izinkan profiling dengan simpleperf -->
+        <profileable android:shell="true" />
+
         <!-- Example of setting SDL hints from AndroidManifest.xml:
         <meta-data android:name="SDL_ENV.SDL_ANDROID_TRAP_BACK_BUTTON" android:value="0"/>
          -->

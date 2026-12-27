@@ -1795,7 +1795,8 @@ static void test_pgxp_frame(void)
     gpu_record_display(p);
     CHECK(!l->display.pillarbox);
     CHECK(l->n >= 2 && l->cmd[0].type == R_TRI && l->cmd[0].v[0].fx == 70.0f);   /* 160 + (40 - 160) * 3/4 */
-    /* the next frame is a full-screen picture: shown at 4:3 */
+    /* a full-screen picture more than 8 vblanks after the 3D: shown at 4:3 */
+    p->gpu.frame_count += 9;
     nr_rlist_clear(l);
     gpu_write_gp0(p, 0x600000FFu); gpu_write_gp0(p, 0); gpu_write_gp0(p, (240u << 16) | 320u);
     gpu_record_display(p);

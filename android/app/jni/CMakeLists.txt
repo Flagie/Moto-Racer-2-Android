@@ -9,6 +9,11 @@ FetchContent_Declare(sdl3
   URL_HASH SHA256=50efc4716a134dd7d4f0dd8ea8d5774db9afd238c523ebb915568e32659ead6d)
 FetchContent_MakeAvailable(sdl3)
 
+# Optimasi lebih agresif untuk engine dan frontend (-O3 + LTO)
+set(CMAKE_POLICY_DEFAULT_CMP0069 NEW)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+add_compile_options(-O3)
+
 # Engine: source di folder utama repo
 set(NR_BUILD_SDL OFF CACHE BOOL "" FORCE)
 set(NR_BUILD_TESTS OFF CACHE BOOL "" FORCE)

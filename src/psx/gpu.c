@@ -17,6 +17,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "common/prof.h"
+
+uint64_t nr_prof_gpu, nr_prof_spu, nr_prof_swr;
 
 #define VRAM(g, x, y) ((g)->vram[(((y) & 511) << 10) | ((x) & 1023)])
 
@@ -1148,7 +1151,11 @@ void gpu_write_gp0(psx *p, u32 v)
         g->cmd[g->cmd_len++] = v;
     }
     if (g->cmd_len >= g->cmd_need) {
-        exec_cmd(p);
+        {
+            uint64_t t = nr_prof_now();
+            exec_cmd(p);
+            nr_prof_gpu += nr_prof_now() - t;
+        }
         g->cmd_len = 0;
     }
 }

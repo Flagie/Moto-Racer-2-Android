@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "common/prof.h"
 
 static void apply_gte_enhancements(nr_app *a, const nr_gfx_settings *s);
 
@@ -776,7 +777,11 @@ void nr_app_frame(nr_app *a)
     psx_run_frame(a->p);
     a->frame++;
     if (g_gte_log) { gte_probe = NULL; fclose(g_gte_log); g_gte_log = NULL; }
-    if (a->swr_active && a->rec) nr_swr_execute(a->swr, a->rec);
+    if (a->swr_active && a->rec) {
+        uint64_t t = nr_prof_now();
+        nr_swr_execute(a->swr, a->rec);
+        nr_prof_swr += nr_prof_now() - t;
+    }
     nr_audio_out_frame(a->aout, a);
     if (a->aout && a->opt.headless) {
         /* processed output (offline: no device clock to follow) */

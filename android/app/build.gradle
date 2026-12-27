@@ -36,6 +36,10 @@ android {
             }
         }
     }
+    // simpan nama fungsi native supaya terbaca di simpleperf
+    packagingOptions {
+        jniLibs { keepDebugSymbols += "**/*.so" }
+    }
     lint {
         abortOnError false
     }

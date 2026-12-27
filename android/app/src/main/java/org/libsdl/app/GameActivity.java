@@ -31,6 +31,11 @@ public class GameActivity extends SDLActivity {
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); // isi area notch
         lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(lp);
+        // sembunyikan bar sistem langsung, jangan tunggu SDL (mencegah layar melar belakangan)
+        getWindow().getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         touch = new RumbleTouchOverlay(this);
         addContentView(touch, new android.view.ViewGroup.LayoutParams(-1, -1));
         poll.post(watchPad);
@@ -59,6 +64,7 @@ public class GameActivity extends SDLActivity {
         if (p.getInt("smooth", 1) == 0) a.add("--sharp");
         int api = p.getInt("api", 0); // 0 = otomatis, 1 = OpenGL ES, 2 = Vulkan
         if (api > 0) { a.add("--present"); a.add(api == 1 ? "opengles2" : "vulkan"); }
+        if (p.getInt("gpu", 0) == 1) a.add("--gpu");
         return a.toArray(new String[0]);
     }
 
