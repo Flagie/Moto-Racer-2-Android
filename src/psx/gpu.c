@@ -584,6 +584,7 @@ static void pgxp_line_end(psx_gpu *g, nr_rvtx *o, const vtx *v)
 /* lebar tampilan bisa diatur frontend: 3/4 = 16:9, 3/5 = 20:9, 4/7 = 21:9 */
 int nr_ws_num = 3, nr_ws_den = 4;
 bool nr_ws_menu_stretch = false; /* Stretch penuh: menu ber-3D jangan disempitkan */
+bool nr_ws_hud_corners = false;  /* Gamepad aktif: geser HUD ke sudut kiri/kanan */
 #define NR_WS_NUM ((float)nr_ws_num)
 #define NR_WS_DEN ((float)nr_ws_den)
 #define NR_WS_MIN_3D 16u /* projected triangles that make a frame 3D */
@@ -718,9 +719,12 @@ static void pgxp_sort_frame(psx_gpu *g, nr_rlist *l)
                 if (r->v[k].fx < lo) lo = r->v[k].fx;
                 if (r->v[k].fx > hi) hi = r->v[k].fx;
             }
+            float anchor = (float)r->clip_x1 + width * 0.5f;
+            if (nr_ws_hud_corners)
+                anchor = ((lo + hi) * 0.5f < anchor) ? (float)r->clip_x1 : (float)r->clip_x1 + width;
             if (r->flags & RF_BILLBOARD) {
                 /* keep HUD sprites aligned with the rest of the screen in widescreen */
-                ws_narrow(r->v, n, (float)r->clip_x1 + width * 0.5f);
+                ws_narrow(r->v, n, anchor);
                 r->flags |= RF_PROJECTED | RF_PRECISE;
                 for (k = 0; k < n; k++) r->v[k].fw = 0.0f;
                 c->ws_billboards++;
@@ -728,7 +732,7 @@ static void pgxp_sort_frame(psx_gpu *g, nr_rlist *l)
             }
             /* a backdrop or a fade covers the whole width: keep it */
             if (hi - lo >= width * 0.9f) continue;
-            ws_narrow(r->v, n, (float)r->clip_x1 + width * 0.5f);
+            ws_narrow(r->v, n, anchor);
             r->flags |= RF_PRECISE;
             for (k = 0; k < n; k++) r->v[k].fw = 0.0f;
             c->ws_hud++;
