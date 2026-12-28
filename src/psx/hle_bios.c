@@ -54,6 +54,7 @@
 #define H_PADCARD     (K_HELPERS + 0x50)
 #define H_DEFINT      (K_HELPERS + 0x60)
 #define H_UNIMPL      (K_HELPERS + 0x70)
+#define H_EXEC_RETURN (K_HELPERS + 0x80)
 
 /* trap ids */
 enum {
@@ -62,7 +63,7 @@ enum {
     T_EXC_ENTER, T_EXC_LEAVE, T_CALL_RETURN,
     T_RCNT0, T_RCNT1, T_RCNT2, T_RCNT3,
     T_PADCARD, T_DEFINT, T_WAITEVENT,
-    T_SET_PAD_ENABLE, T_CLR_PAD_ENABLE
+    T_SET_PAD_ENABLE, T_CLR_PAD_ENABLE, T_EXEC_RETURN
 };
 
 /* memory card op */
@@ -839,6 +840,29 @@ static void fn_a(psx *p, u32 n)
     }
     case 0x39: h->heap_start = a0; h->heap_size = a1; ret(p, 0); break;
     case 0x3F: mips_printf(p, a0, 5); ret(p, 0); break;
+    case 0x43: { /* Exec(struct EXEC *hdr, argc, argv) */
+        u32 pc0 = RAM32(p, a0 + 0x00), gp0 = RAM32(p, a0 + 0x04);
+        u32 baddr = RAM32(p, a0 + 0x18), bsize = RAM32(p, a0 + 0x1C);
+        u32 saddr = RAM32(p, a0 + 0x20), ssize = RAM32(p, a0 + 0x24);
+        u32 i;
+        /* caller state is kept in the header, as the console kernel does */
+        WRAM32(p, a0 + 0x28, R(p, 29));
+        WRAM32(p, a0 + 0x2C, R(p, 30));
+        WRAM32(p, a0 + 0x30, R(p, 28));
+        WRAM32(p, a0 + 0x34, R(p, RA));
+        WRAM32(p, a0 + 0x38, R(p, 16));
+        if (bsize > 0x200000u) bsize = 0x200000u;
+        for (i = 0; i < bsize; i++) psx_ram_w8(p, baddr + i, 0);
+        R(p, 16) = a0;                 /* preserved by the callee */
+        R(p, 28) = gp0;
+        if (saddr) { R(p, 29) = saddr + ssize; R(p, 30) = R(p, 29); }
+        R(p, RA) = 0x80000000u | H_EXEC_RETURN;
+        R(p, 4) = a1; R(p, 5) = a2;
+        cpu_icache_flush(p);
+        NR_INFO("hle", "Exec: entry=%08X gp=%08X stack=%08X", pc0, gp0, R(p, 29));
+        jump_to(p, pc0);
+        break;
+    }
     case 0x44: cpu_icache_flush(p); ret(p, 0); break; /* FlushCache */
     case 0x49: gpu_write_gp0(p, a0); ret(p, 0); break;
     case 0x70: ret(p, 0); break; /* _bu_init */
@@ -1009,6 +1033,17 @@ void hle_trap(psx *p, u32 id)
         /* not ready: fall through into the stub's loop */
         return;
     }
+    case T_EXEC_RETURN: { /* the program started by Exec returned */
+        u32 hdr = R(p, 16);
+        R(p, 29) = RAM32(p, hdr + 0x28);
+        R(p, 30) = RAM32(p, hdr + 0x2C);
+        R(p, 28) = RAM32(p, hdr + 0x30);
+        R(p, RA) = RAM32(p, hdr + 0x34);
+        R(p, 16) = RAM32(p, hdr + 0x38);
+        ret(p, 1);
+        jump_to(p, R(p, RA));
+        return;
+    }
     case T_SET_PAD_ENABLE: p->hle->pad_enable = true; return;
     case T_CLR_PAD_ENABLE: p->hle->pad_enable = false; return;
     default:
@@ -1116,6 +1151,7 @@ void hle_reset(psx *p)
     for (i = 0; i < 4; i++) emit_stub(p, H_RCNT0 + i * 12, T_RCNT0 + i);
     emit_stub(p, H_PADCARD, T_PADCARD);
     emit_stub(p, H_DEFINT, T_DEFINT);
+    emit_stub(p, H_EXEC_RETURN, T_EXEC_RETURN);
 
     /* exception handler: enter, walk the 4 priority chains, leave */
     {

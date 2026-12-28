@@ -350,7 +350,7 @@ public class LauncherActivity extends Activity {
         disc.setPadding(dp(16), dp(14), dp(16), dp(14));
         disc.addView(label(importing ? t("Importing disc image…", "Mengimpor disc image…")
                 : hasDisc() ? t("✓ Disc image ready", "✓ Disc image dimuat")
-                : t("No disc image yet (.bin, PS1)", "Belum ada disc image (.bin, PS1)"),
+                : t("No disc image yet (.cue + .bin, PS1)", "Belum ada disc image (.cue + .bin, PS1)"),
                 14, Color.WHITE));
         if (!hasDisc()) disc.addView(button(t("Select disc", "Pilih disc"), true, this::pick));
         right.addView(disc, stacked(-1, 10));
@@ -380,6 +380,7 @@ public class LauncherActivity extends Activity {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); // .cue + semua .bin sekaligus
         startActivityForResult(i, PICK);
     }
 
@@ -387,41 +388,100 @@ public class LauncherActivity extends Activity {
     protected void onActivityResult(int request, int result, Intent data) {
         if (result != RESULT_OK || data == null) return;
         if (request != PICK) { transfer(request, data.getData()); return; }
-        final Uri uri = data.getData();
+        final java.util.List<Uri> uris = new java.util.ArrayList<>();
+        android.content.ClipData clip = data.getClipData();
+        if (clip != null) for (int k = 0; k < clip.getItemCount(); k++) uris.add(clip.getItemAt(k).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty()) return;
         importing = true;
         build();
         new Thread(() -> {
-            final boolean ok = copy(uri);
+            final String error = importDisc(uris);
             runOnUiThread(() -> {
                 importing = false;
                 build();
-                if (!ok) Toast.makeText(this, t("Not a valid raw .bin image", "Bukan file .bin yang valid"),
-                        Toast.LENGTH_LONG).show();
+                if (error != null) toast(error);
             });
         }).start();
     }
 
-    private boolean copy(Uri uri) {
-        File dir = discDir(), tmp = new File(dir, "game.tmp");
-        dir.mkdirs();
-        try {
-            long total = 0;
-            try (InputStream in = getContentResolver().openInputStream(uri);
-                 OutputStream out = new FileOutputStream(tmp)) {
-                byte[] buf = new byte[1 << 20];
-                for (int n; (n = in.read(buf)) > 0; total += n) out.write(buf, 0, n);
+    private String nameOf(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(uri,
+                new String[] { android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (Exception ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last == null ? "" : last.substring(last.lastIndexOf('/') + 1);
+    }
+
+    /** null = berhasil, selain itu pesan kesalahan. */
+    private String importDisc(java.util.List<Uri> uris) {
+        String bad = t("Not a valid raw .bin image", "Bukan file .bin yang valid");
+        java.util.Map<String, Uri> byName = new java.util.HashMap<>();
+        Uri cue = null;
+        for (Uri u : uris) {
+            String n = nameOf(u).toLowerCase(java.util.Locale.ROOT);
+            byName.put(n, u);
+            if (n.endsWith(".cue")) cue = u;
+        }
+        if (cue == null) {
+            if (uris.size() != 1) return t("Select the .cue together with its .bin files", "Pilih .cue bersama semua .bin-nya");
+            return copy(java.util.Collections.singletonList(uris.get(0)),
+                    "FILE \"game.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n") ? null : bad;
+        }
+        CueImport sheet;
+        try (InputStream in = getContentResolver().openInputStream(cue)) {
+            java.io.ByteArrayOutputStream text = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                text.write(buf, 0, n);
+                if (text.size() > 65536) return t("Invalid .cue file", "File .cue tidak valid");
             }
-            // sektor mentah PS1 selalu kelipatan 2352 byte
-            if (total == 0 || total % 2352 != 0 || !tmp.renameTo(new File(dir, "game.bin"))) return false;
+            sheet = new CueImport(new String(text.toByteArray(), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return t("Cannot read the .cue file", "File .cue tidak bisa dibaca");
+        }
+        if (sheet.sources.isEmpty()) return t("Invalid .cue file", "File .cue tidak valid");
+        java.util.List<Uri> files = new java.util.ArrayList<>();
+        for (String name : sheet.sources) {
+            Uri u = byName.get(name.toLowerCase(java.util.Locale.ROOT));
+            if (u == null) return t("Also select: ", "Pilih juga: ") + name;
+            files.add(u);
+        }
+        return copy(files, sheet.text) ? null : bad;
+    }
+
+    /** Salin semua track ke file sementara dulu; disc lama baru diganti kalau semuanya berhasil. */
+    private boolean copy(java.util.List<Uri> uris, String cueText) {
+        File dir = discDir();
+        dir.mkdirs();
+        java.util.List<File> temps = new java.util.ArrayList<>();
+        try {
+            for (Uri uri : uris) {
+                File tmp = new File(dir, CueImport.target(temps.size()) + ".tmp");
+                temps.add(tmp);
+                long total = 0;
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[1 << 20];
+                    for (int n; (n = in.read(buf)) > 0; total += n) out.write(buf, 0, n);
+                }
+                // sektor mentah PS1 selalu kelipatan 2352 byte
+                if (total == 0 || total % 2352 != 0) return false;
+            }
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) if (!f.getName().endsWith(".tmp")) f.delete();
+            for (int k = 0; k < temps.size(); k++)
+                if (!temps.get(k).renameTo(new File(dir, CueImport.target(k)))) return false;
             try (OutputStream cue = new FileOutputStream(new File(dir, "game.cue"))) {
-                cue.write("FILE \"game.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"
-                        .getBytes(StandardCharsets.US_ASCII));
+                cue.write(cueText.getBytes(StandardCharsets.UTF_8));
             }
             return true;
         } catch (Exception e) {
             return false;
         } finally {
-            tmp.delete();
+            for (File tmp : temps) tmp.delete();
         }
     }
 }
