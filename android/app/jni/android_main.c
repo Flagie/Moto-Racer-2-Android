@@ -45,7 +45,7 @@ static const button B[] = {
 /* ---- statistik performa: dirangkum tiap 60 frame ---- */
 typedef struct { Uint64 sum, max; } stat_ns;
 static struct {
-    stat_ns emu, img, pres, work;
+    stat_ns emu, img, pres, work, exec;
     int slow, starved;
     Uint64 prims, flips, cmds;
 } st;
@@ -440,7 +440,11 @@ int main(int argc, char **argv)
             pr.win_w = w; pr.win_h = h;
             pr.frame = (u32)a.frame;
             if (!synced) { vb.sync(&vb, a.p->gpu.vram); synced = true; }
-            else vb.execute(&vb, a.rec);
+            else {
+                Uint64 te = SDL_GetTicksNS();
+                vb.execute(&vb, a.rec);
+                stat_add(&st.exec, SDL_GetTicksNS() - te);
+            }
             if (a.rec && !a.rec->display.rgb24) {
                 pr.use_hires = true;
                 pr.display = &a.rec->display;
@@ -544,6 +548,23 @@ int main(int argc, char **argv)
                             (unsigned long long)(nr_replay_copy_mask / 60),
                             (unsigned long long)(nr_replay_copy_rcopy / 60),
                             (unsigned long long)(nr_replay_copy_pixels / 60000));
+                    {
+                        /* per frame: ms (jumlah panggilan); "lain" = sisa waktu replay di CPU */
+                        double ms[NR_DIAG_N], sum = 0.0;
+                        int k;
+                        for (k = 0; k < NR_DIAG_N; k++) { ms[k] = nr_diag_ns[k] / 60e6; sum += ms[k]; }
+                        NR_INFO("diag", "replay %.1f/%.1f ms | gambar %.1f (%llu) unggah %.1f (%llu, %llu ribu px) isi %.1f (%llu) salin %.1f (%llu) baca-vram %.1f (%llu) lain %.1f",
+                                AVG_MS(st.exec), MAX_MS(st.exec),
+                                ms[NR_DIAG_DRAW], (unsigned long long)(nr_diag_count[NR_DIAG_DRAW] / 60),
+                                ms[NR_DIAG_UPLOAD], (unsigned long long)(nr_diag_count[NR_DIAG_UPLOAD] / 60),
+                                (unsigned long long)(nr_diag_up_pixels / 60000),
+                                ms[NR_DIAG_FILL], (unsigned long long)(nr_diag_count[NR_DIAG_FILL] / 60),
+                                ms[NR_DIAG_COPY], (unsigned long long)(nr_diag_count[NR_DIAG_COPY] / 60),
+                                ms[NR_DIAG_REFRESH], (unsigned long long)(nr_diag_count[NR_DIAG_REFRESH] / 60),
+                                AVG_MS(st.exec) - sum);
+                        SDL_zeroa(nr_diag_ns); SDL_zeroa(nr_diag_count); nr_diag_up_pixels = 0;
+                        SDL_zero(st.exec);
+                    }
                     nr_replay_draws = nr_replay_opaque_draws = nr_replay_semi_tex_draws = nr_replay_copies = nr_replay_copy_pixels = 0;
                     nr_replay_copy_tex = nr_replay_copy_clut = nr_replay_copy_mask = nr_replay_copy_rcopy = 0;
                 }
