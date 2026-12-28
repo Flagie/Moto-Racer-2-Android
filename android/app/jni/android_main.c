@@ -339,6 +339,7 @@ int main(int argc, char **argv)
     args[0] = "nrengine"; args[1] = disc;
     bool fps30 = false;   /* gambar layar tiap 2 frame; emulasi tetap 60 */
     unsigned tick = 0;
+    unsigned shown = 0;   /* gambar yang benar-benar ditampilkan */
     for (i = 1; i < argc && nargs < 24; i++) {
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
@@ -483,7 +484,7 @@ int main(int argc, char **argv)
                 int fps_int = (int)(fps + 0.5f);
                 if (!(fps30 && (tick & 1)) && (fps_int != last_fps_int || info_rev != last_rev)) {
                     nr_canvas_clear(&cv);
-                    SDL_snprintf(text, sizeof(text), "%d FPS GPU", fps30 ? (fps_int + 1) / 2 : fps_int);
+                    SDL_snprintf(text, sizeof(text), "%d FPS GPU", fps_int);
                     nr_canvas_text(&cv, 0, 0, 1, 0xFFFFFFFFu, text);
                     if (show_info) {
                         nr_canvas_text(&cv, 0, 11, 1, 0xFFFFFFFFu, info_cfg);
@@ -513,7 +514,7 @@ int main(int argc, char **argv)
                 }
             }
             t3 = SDL_GetTicksNS();
-            if (!(fps30 && (tick & 1))) vb.present(&vb, &pr);
+            if (!(fps30 && (tick & 1))) { vb.present(&vb, &pr); shown++; }
         } else {
         px = nr_app_picture(&a, &pw, &ph, &nh);
         if (px && pw > 0 && ph > 0) {
@@ -525,8 +526,10 @@ int main(int argc, char **argv)
             if (tex) { SDL_Rect r = { 0, 0, pw, ph }; SDL_UpdateTexture(tex, &r, px, pw * 4); SDL_SetTextureScaleMode(tex, sharp ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR); }
         }
         t3 = SDL_GetTicksNS();
-        if (!(fps30 && (tick & 1)))
-            draw(ren, tex, pw, ph, a.opt.gfx.widescreen && !(a.rec && a.rec->display.pillarbox), down, fps30 ? fps / 2 : fps);
+        if (!(fps30 && (tick & 1))) {
+            draw(ren, tex, pw, ph, a.opt.gfx.widescreen && !(a.rec && a.rec->display.pillarbox), down, fps);
+            shown++;
+        }
         }
 
         now = SDL_GetTicksNS();
@@ -547,7 +550,8 @@ int main(int argc, char **argv)
         }
         if (++frames == 60) {
             double secs = (double)(now - mark) / 1e9;
-            fps = (float)(60.0 / secs);
+            fps = (float)((double)shown / secs);
+            shown = 0;
             SDL_snprintf(info_perf, sizeof(info_perf), "game %.0f emu %.1fms lambat %d",
                     (double)(a.p->gpu.flips - st.flips) / secs, AVG_MS(st.emu), st.slow);
             info_rev++;
