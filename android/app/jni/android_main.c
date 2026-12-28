@@ -20,6 +20,7 @@
 #include "platform/video.h"
 #include "ui/font.h"
 
+extern bool nr_ws_menu_stretch;
 extern int nr_ws_num, nr_ws_den; /* src/psx/gpu.c */
 extern bool nr_pgxp_light;        /* src/psx/gpu.c */
 extern float nr_pgxp_far;         /* src/psx/gpu.c */
@@ -358,6 +359,7 @@ int main(int argc, char **argv)
         a.opt.gfx.vsync = false; /* kecepatan sudah diatur loop di bawah */
         if (sharp) a.opt.gfx.scaling = GFX_SCALE_NEAREST;
         nr_video_stretch = stretch;
+        nr_ws_menu_stretch = stretch;
         nr_video_wide_ar = a.opt.gfx.widescreen ? wide_ar : 0.0f;
         nr_vb_opengl_create(&vb);
         if (vb.init(&vb, win, &a.opt.gfx, err, sizeof(err))) {
