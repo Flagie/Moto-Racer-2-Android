@@ -719,9 +719,8 @@ static void pgxp_sort_frame(psx_gpu *g, nr_rlist *l)
                 if (r->v[k].fx > hi) hi = r->v[k].fx;
             }
             if (r->flags & RF_BILLBOARD) {
-                /* a billboard among the 3D keeps its place (the projection
-                 * already moved it); only its width is narrowed */
-                ws_narrow(r->v, n, (lo + hi) * 0.5f);
+                /* keep HUD sprites aligned with the rest of the screen in widescreen */
+                ws_narrow(r->v, n, (float)r->clip_x1 + width * 0.5f);
                 r->flags |= RF_PROJECTED | RF_PRECISE;
                 for (k = 0; k < n; k++) r->v[k].fw = 0.0f;
                 c->ws_billboards++;
