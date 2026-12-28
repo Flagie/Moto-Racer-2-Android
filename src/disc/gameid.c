@@ -52,10 +52,11 @@ nr_game_status nr_game_identify(nr_disc *d, bool full_crc, nr_game_report *r)
         return r->status;
     }
     free(cnf);
+    /* BOOT TEST: accept any other PlayStation disc. exe_sha1_match stays false,
+     * so every NASCAR-specific routine remains switched off. */
     if (nr_strcasecmp(r->boot_path, NR_EXPECTED_SERIAL) != 0) {
-        r->status = NR_GAME_NOT_NASCAR;
-        snprintf(r->message, sizeof(r->message),
-                 "This disc boots '%s', but the engine expects NASCAR Rumble (USA) - %s.", r->boot_path, NR_EXPECTED_SERIAL);
+        r->status = NR_GAME_OK;
+        snprintf(r->message, sizeof(r->message), "Boot test: disc boots '%s'.", r->boot_path);
         return r->status;
     }
     if (!nr_iso_read_file(d, r->boot_path, &exe, &exesz)) {

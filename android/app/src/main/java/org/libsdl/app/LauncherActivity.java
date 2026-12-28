@@ -238,7 +238,7 @@ public class LauncherActivity extends Activity {
             action(rows, "Save game", t("Import", "Impor"), this::confirmImport);
             action(rows, "Disc image", t("Replace", "Ganti"), this::pick);
             option(rows, t("On-screen info", "Info di layar"), "info", 0, off, on);
-            boolean logOn = getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) != 0;
+            boolean logOn = getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) != 0;
             action(rows, t("Debug log", "Log debug"), logOn ? on : off, () -> {
                 getSharedPreferences("rumble", MODE_PRIVATE).edit().putInt("debug_log", logOn ? 0 : 1).apply();
                 build();
@@ -330,7 +330,7 @@ public class LauncherActivity extends Activity {
         LinearLayout left = column();
         left.setGravity(Gravity.CENTER_VERTICAL);
         left.setPadding(dp(56), dp(16), dp(24), dp(16));
-        TextView title = label("NASCAR RUMBLE", 34, RumbleUi.ACCENT);
+        TextView title = label("MOTO RACER 2", 34, RumbleUi.ACCENT);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD_ITALIC);
         left.addView(title, stacked(-1, 2));
         left.addView(label(t("Mod by Flagie", "Mod oleh Flagie"), 14, Color.LTGRAY), stacked(-1, 18));
@@ -350,7 +350,7 @@ public class LauncherActivity extends Activity {
         disc.setPadding(dp(16), dp(14), dp(16), dp(14));
         disc.addView(label(importing ? t("Importing disc image…", "Mengimpor disc image…")
                 : hasDisc() ? t("✓ Disc image ready", "✓ Disc image dimuat")
-                : t("No disc image yet (.bin, SLUS-01068)", "Belum ada disc image (.bin, SLUS-01068)"),
+                : t("No disc image yet (.bin, PS1)", "Belum ada disc image (.bin, PS1)"),
                 14, Color.WHITE));
         if (!hasDisc()) disc.addView(button(t("Select disc", "Pilih disc"), true, this::pick));
         right.addView(disc, stacked(-1, 10));

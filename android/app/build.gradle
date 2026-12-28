@@ -7,7 +7,7 @@ android {
     compileSdkVersion 35
     ndkVersion "27.2.12479018"
     defaultConfig {
-        applicationId "com.flagie.rumble"
+        applicationId "com.flagie.motoracer2"
         minSdkVersion 28
         targetSdkVersion 35
         versionCode 1

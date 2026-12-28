@@ -70,7 +70,7 @@ public class GameActivity extends SDLActivity {
         int api = p.getInt("api", 0); // 0 = otomatis, 1 = OpenGL ES, 2 = Vulkan
         if (api > 0) { a.add("--present"); a.add(api == 1 ? "opengles2" : "vulkan"); }
         if (p.getInt("gpu", 0) == 1) a.add("--gpu");
-        if (getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) == 1) a.add("--log");
+        if (getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) == 1) a.add("--log");
         return a.toArray(new String[0]);
     }
 
@@ -123,7 +123,7 @@ public class GameActivity extends SDLActivity {
             if (e.getAction() == KeyEvent.ACTION_UP
                     && (exitDialog == null || !exitDialog.isShowing())) {
                 exitDialog = RumbleExitDialog.create(this, this::finish,
-                        getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) == 1
+                        getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) == 1
                                 ? this::pickLogTarget : null);
                 exitDialog.show();
             }

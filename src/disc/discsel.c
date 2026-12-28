@@ -55,7 +55,7 @@ bool nr_disc_probe(const char *path, nr_disc_candidate *c)
         if (nr_iso_read_file(d, "SYSTEM.CNF", &cnf, &sz)) {
             cnf[sz] = 0;
             if (parse_boot((const char *)cnf, c->boot, sizeof(c->boot)))
-                c->status = nr_strcasecmp(c->boot, NR_EXPECTED_SERIAL) == 0 ? NR_CAND_OK : NR_CAND_OTHER_GAME;
+                c->status = NR_CAND_OK; /* BOOT TEST: any PlayStation disc */
             else
                 c->status = NR_CAND_OTHER_GAME;
             free(cnf);
