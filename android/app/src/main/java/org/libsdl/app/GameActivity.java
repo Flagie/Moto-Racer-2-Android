@@ -74,7 +74,7 @@ public class GameActivity extends SDLActivity {
         if (p.getInt("gpu", 1) == 1) a.add("--gpu"); // bawaan: GPU
         if (p.getInt("cpu", 0) == 1) { a.add("--overclock"); a.add("2"); }
         if (p.getInt("fps30", 1) == 1) a.add("--fps30"); // layar 30 fps
-        if (getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) == 1) a.add("--log");
+        if (getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) == 1) a.add("--log");
         return a.toArray(new String[0]);
     }
 
@@ -162,9 +162,9 @@ public class GameActivity extends SDLActivity {
             if (e.getAction() == KeyEvent.ACTION_UP
                     && (exitDialog == null || !exitDialog.isShowing())) {
                 exitDialog = RumbleExitDialog.create(this, this::finish,
-                        getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) == 1
+                        getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) == 1
                                 ? this::pickLogTarget : null,
-                        getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) == 1
+                        getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) == 1
                                 ? this::debugMenu : null);
                 exitDialog.show();
             }

@@ -20,7 +20,6 @@ import java.nio.charset.StandardCharsets;
 
 /** Menu awal: pilih disc, bahasa, lalu MAIN. */
 public class LauncherActivity extends Activity {
-    private static final int PICK = 1;
     private static final int PICK_FOLDER = 7001;
     private boolean importing, settings;
     private int tab;
@@ -242,7 +241,7 @@ public class LauncherActivity extends Activity {
             action(rows, "Save game", t("Import", "Impor"), this::confirmImport);
             action(rows, "Disc image", t("Replace", "Ganti"), this::pick);
             option(rows, t("On-screen info", "Info di layar"), "info", 0, off, on);
-            boolean logOn = getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) != 0;
+            boolean logOn = getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) != 0;
             action(rows, t("Debug log", "Log debug"), logOn ? on : off, () -> {
                 getSharedPreferences("rumble", MODE_PRIVATE).edit().putInt("debug_log", logOn ? 0 : 1).apply();
                 build();
@@ -381,13 +380,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void pick() {
-        String[] items = {
-            t("Choose folder (automatic)", "Pilih folder (otomatis)"),
-            t("Choose files", "Pilih file") };
-        new android.app.AlertDialog.Builder(this).setTitle("Disc image").setItems(items, (d, which) -> {
-            if (which == 0) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
-            else pickFiles();
-        }).show();
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
     }
 
     /** Cari .cue / .bin di folder yang diizinkan (tanpa subfolder). */
@@ -443,25 +436,11 @@ public class LauncherActivity extends Activity {
         }).start();
     }
 
-    private void pickFiles() {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("*/*");
-        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); // .cue + semua .bin sekaligus
-        startActivityForResult(i, PICK);
-    }
-
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         if (result != RESULT_OK || data == null) return;
         if (request == PICK_FOLDER) { scanFolder(data.getData()); return; }
-        if (request != PICK) { transfer(request, data.getData()); return; }
-        final java.util.List<Uri> uris = new java.util.ArrayList<>();
-        android.content.ClipData clip = data.getClipData();
-        if (clip != null) for (int k = 0; k < clip.getItemCount(); k++) uris.add(clip.getItemAt(k).getUri());
-        else if (data.getData() != null) uris.add(data.getData());
-        if (uris.isEmpty()) return;
-        startImport(uris);
+        transfer(request, data.getData());
     }
 
     private String nameOf(Uri uri) {
@@ -505,7 +484,7 @@ public class LauncherActivity extends Activity {
         java.util.List<Uri> files = new java.util.ArrayList<>();
         for (String name : sheet.sources) {
             Uri u = byName.get(name.toLowerCase(java.util.Locale.ROOT));
-            if (u == null) return t("Also select: ", "Pilih juga: ") + name;
+            if (u == null) return t("Missing in folder: ", "Tidak ada di folder: ") + name;
             files.add(u);
         }
         return copy(files, sheet.text) ? null : bad;
