@@ -21,6 +21,7 @@
 
 #include "../video.h"
 #include "../../render/gpu_replay.h"
+#include "../../common/prof.h"
 #include "../../render/cas.h"
 #include "../../render/ffx.h"
 #include "../../render/fsr1.h"
@@ -422,6 +423,23 @@ static void op_refresh(void *ctx, int x0, int y0, int x1, int y1)
     GL.BindFramebuffer(GL_FRAMEBUFFER, d->vram.fbo);
 }
 
+/* ------------------------------------------------------------ diagnosa */
+
+/* membungkus operasi replay: hanya mengukur, hasil gambar tidak berubah */
+#define DIAG(kind, call) do { uint64_t t0 = nr_prof_now(); call; \
+    nr_diag_ns[kind] += nr_prof_now() - t0; nr_diag_count[kind]++; } while (0)
+
+static void diag_draw(void *ctx, const nr_gvtx *v, int n, int pass, int mode, const int sc[4])
+{ DIAG(NR_DIAG_DRAW, op_draw(ctx, v, n, pass, mode, sc)); }
+static void diag_upload(void *ctx, int x, int y, int w, int h, const u32 *rgba)
+{ nr_diag_up_pixels += (u64)(w > 0 ? w : 0) * (u64)(h > 0 ? h : 0); DIAG(NR_DIAG_UPLOAD, op_upload(ctx, x, y, w, h, rgba)); }
+static void diag_fill(void *ctx, int x, int y, int w, int h, const float col[4])
+{ DIAG(NR_DIAG_FILL, op_fill(ctx, x, y, w, h, col)); }
+static void diag_copy(void *ctx, int sx, int sy, int dx, int dy, int w, int h, int mask)
+{ DIAG(NR_DIAG_COPY, op_copy(ctx, sx, sy, dx, dy, w, h, mask)); }
+static void diag_refresh(void *ctx, int x0, int y0, int x1, int y1)
+{ DIAG(NR_DIAG_REFRESH, op_refresh(ctx, x0, y0, x1, y1)); }
+
 /* ------------------------------------------------------------ setup */
 
 static GLuint compile(glb *d, GLenum type, const char *a, const char *b, char *err, size_t n)
@@ -633,7 +651,7 @@ static bool gl_init(nr_vbackend *b, void *window, const nr_gfx_settings *s, char
     nr_gpu_replay_init(&d->rp);
     d->rp.single_pass_semi = d->has_fbf;
     d->ops.ctx = d;
-    d->ops.draw = op_draw; d->ops.upload = op_upload; d->ops.fill = op_fill; d->ops.copy = op_copy; d->ops.refresh = op_refresh;
+    d->ops.draw = diag_draw; d->ops.upload = diag_upload; d->ops.fill = diag_fill; d->ops.copy = diag_copy; d->ops.refresh = diag_refresh;
     nr_sdl_gl_size(d->win, &d->win_w, &d->win_h);
     if (!gl_configure(b, nr_gfx_fit(s, b->max_vram_scale, &fit))) { snprintf(err, n, "initial settings not supported (texture size limit %d)", d->max_tex); return false; }
     return true;

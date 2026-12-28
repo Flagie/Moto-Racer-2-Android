@@ -46,6 +46,7 @@ static nr_gvtx *grow(nr_gpu_replay_state *st, int n)
 }
 
 u64 nr_replay_draws, nr_replay_copies, nr_replay_copy_pixels;
+u64 nr_diag_ns[NR_DIAG_N], nr_diag_count[NR_DIAG_N], nr_diag_up_pixels;
 u64 nr_replay_opaque_draws, nr_replay_semi_tex_draws;
 u64 nr_replay_copy_tex, nr_replay_copy_clut, nr_replay_copy_mask, nr_replay_copy_rcopy;
 
