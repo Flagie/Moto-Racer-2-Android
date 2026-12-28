@@ -42,6 +42,7 @@
 #define K_EVCB      0xE340u
 #define K_ELEMS     0xE600u   /* default chain elements, 16 bytes each */
 #define K_HOOKDEF   0xE700u   /* default HookEntryInt structure (0x30 bytes) */
+#define K_DCB       0xE800u   /* device control block "bu" + nama */
 #define K_PADBUF    0xE740u   /* PAD_init2 internal buffers (2 x 0x22) */
 
 #define N_TCB 4
@@ -1202,6 +1203,12 @@ static void fn_b(psx *p, u32 n)
         ret(p, 1);
         break;
     }
+    case 0xE0: case 0xE1: case 0xE2: case 0xE3: case 0xE4: case 0xE5: case 0xE6: case 0xE7:
+    case 0xE8: case 0xE9: case 0xEA: case 0xEB: case 0xEC: case 0xED: case 0xEE: case 0xEF:
+        NR_INFO("card", "dcb fungsi +%02X dipanggil a0=%08X a1=%08X a2=%08X ra=%08X",
+                0x10 + (n - 0xE0) * 4, R(p, 4), R(p, 5), R(p, 6), R(p, 31));
+        ret(p, 0);
+        break;
     case 0x42: { /* firstfile(pattern, direntry) */
         char buf[64];
         const char *name = card_path(p, a0, &h->find_port, buf, sizeof(buf));
@@ -1453,6 +1460,17 @@ void hle_reset(psx *p)
 
     /* control blocks */
     memset(p->ram + K_EXCB, 0, 0x1000);
+    /* tabel perangkat (DCB) seperti BIOS asli: MR2 membaca [0x150]/[0x154] saat
+     * mengecek memory card. Satu entri "bu"; 16 fungsinya sementara hanya
+     * dicatat (stub B(E0)..B(EF)) supaya ketahuan mana yang dipakai game. */
+    kw(p, 0x150, 0x80000000u | K_DCB);
+    kw(p, 0x154, 0x50);
+    kw(p, K_DCB + 0x00, 0x80000000u | (K_DCB + 0x50));
+    kw(p, K_DCB + 0x04, 0x14);
+    kw(p, K_DCB + 0x08, 0x80);
+    kw(p, K_DCB + 0x0C, 0x80000000u | (K_DCB + 0x50));
+    for (i = 0; i < 16; i++) kw(p, K_DCB + 0x10 + i * 4, 0x80000000u | (K_BSTUB + (0xE0 + i) * 12));
+    kw(p, K_DCB + 0x50, 0x00007562u);   /* "bu" */
     kw(p, K_PCB, 0x80000000u | K_TCB);
     for (i = 0; i < N_TCB; i++) kw(p, K_TCB + i * 0xC0, 0x1000);
     kw(p, K_TCB, 0x4000); /* boot thread */
