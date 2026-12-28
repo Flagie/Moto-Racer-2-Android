@@ -41,6 +41,9 @@ typedef struct {
     void (*copy)(void *ctx, int sx, int sy, int dx, int dy, int w, int h, int mask);
     /* make the texture-read copy of the render target current for a native rectangle */
     void (*refresh)(void *ctx, int x0, int y0, int x1, int y1);
+    /* opsional: tulis data unggahan langsung ke salinan baca juga. Kalau
+     * berhasil (true), area itu tidak perlu disalin lagi di tengah frame. */
+    bool (*upload_read)(void *ctx, int x, int y, int w, int h, const u32 *rgba);
 } nr_gpu_ops;
 
 /* counters for the performance log, summed until the reader clears them:

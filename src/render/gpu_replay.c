@@ -434,7 +434,8 @@ void nr_gpu_replay(nr_gpu_replay_state *st, const nr_rlist *l, const nr_gfx_sett
             if (!t) break;
             for (k = 0; k < (u32)c->w * c->h; k++) t[k] = nr_expand15(l->data[c->data + k]);
             ops->upload(ops->ctx, c->x, c->y, c->w, c->h, t);
-            mark(st, c->x, c->y, c->x + c->w, c->y + c->h);
+            if (!ops->upload_read || !ops->upload_read(ops->ctx, c->x, c->y, c->w, c->h, t))
+                mark(st, c->x, c->y, c->x + c->w, c->y + c->h);
             break;
         }
         case R_FILL: {

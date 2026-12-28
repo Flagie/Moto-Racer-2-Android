@@ -376,6 +376,23 @@ static void op_upload(void *ctx, int x, int y, int w, int h, const u32 *rgba)
     quad_draw(d, GP_UPLOAD, ut->tex, x * d->sx, y * d->sy, (x + cw) * d->sx, (y + ch) * d->sy);
 }
 
+/* hanya 1x tanpa AA: piksel salinan baca sama persis dengan data konsol */
+static bool op_upload_read(void *ctx, int x, int y, int w, int h, const u32 *rgba)
+{
+    glb *d = (glb *)ctx;
+    int cw = x + w > 1024 ? 1024 - x : w, ch = y + h > 512 ? 512 - y : h;
+    if (d->sx != 1 || d->sy != 1 || d->ms > 1) return false;
+    if (cw <= 0 || ch <= 0) return true;
+    GL.ActiveTexture(GL_TEXTURE0);
+    GL.BindTexture(GL_TEXTURE_2D, d->vread.tex);
+    d->cur_tex0 = d->vread.tex;
+    GL.PixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    GL.PixelStorei(GL_UNPACK_ROW_LENGTH, w);
+    GL.TexSubImage2D(GL_TEXTURE_2D, 0, x, y, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    GL.PixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    return true;
+}
+
 static void op_fill(void *ctx, int x, int y, int w, int h, const float col[4])
 {
     glb *d = (glb *)ctx;
@@ -439,6 +456,14 @@ static void diag_copy(void *ctx, int sx, int sy, int dx, int dy, int w, int h, i
 { DIAG(NR_DIAG_COPY, op_copy(ctx, sx, sy, dx, dy, w, h, mask)); }
 static void diag_refresh(void *ctx, int x0, int y0, int x1, int y1)
 { DIAG(NR_DIAG_REFRESH, op_refresh(ctx, x0, y0, x1, y1)); }
+
+static bool diag_upload_read(void *ctx, int x, int y, int w, int h, const u32 *rgba)
+{
+    uint64_t t0 = nr_prof_now();
+    bool ok = op_upload_read(ctx, x, y, w, h, rgba);
+    nr_diag_ns[NR_DIAG_UPLOAD] += nr_prof_now() - t0;
+    return ok;
+}
 
 /* ------------------------------------------------------------ setup */
 
@@ -652,6 +677,7 @@ static bool gl_init(nr_vbackend *b, void *window, const nr_gfx_settings *s, char
     d->rp.single_pass_semi = d->has_fbf;
     d->ops.ctx = d;
     d->ops.draw = diag_draw; d->ops.upload = diag_upload; d->ops.fill = diag_fill; d->ops.copy = diag_copy; d->ops.refresh = diag_refresh;
+    d->ops.upload_read = diag_upload_read;
     nr_sdl_gl_size(d->win, &d->win_w, &d->win_h);
     if (!gl_configure(b, nr_gfx_fit(s, b->max_vram_scale, &fit))) { snprintf(err, n, "initial settings not supported (texture size limit %d)", d->max_tex); return false; }
     return true;
