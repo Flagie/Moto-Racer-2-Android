@@ -74,13 +74,57 @@ public class GameActivity extends SDLActivity {
         return a.toArray(new String[0]);
     }
 
+    private static final int SAVE_LOG = 4001;
+
+    private void pickLogTarget() {
+        startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                .setType("application/octet-stream")
+                .putExtra(android.content.Intent.EXTRA_TITLE, "nrengine.log"), SAVE_LOG);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, android.content.Intent data) {
+        if (request != SAVE_LOG) {
+            super.onActivityResult(request, result, data);
+            return;
+        }
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        String message = RumbleUi.t(this, "Log saved", "Log tersimpan");
+        java.io.File log = find(getFilesDir(), "nrengine.log");
+        if (log == null) {
+            message = RumbleUi.t(this, "No log yet", "Belum ada log");
+        } else {
+            try (java.io.InputStream in = new java.io.FileInputStream(log);
+                    java.io.OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                byte[] buf = new byte[8192];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            } catch (Exception e) {
+                message = RumbleUi.t(this, "Failed to save log", "Gagal menyimpan log");
+            }
+        }
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private static java.io.File find(java.io.File dir, String name) {
+        java.io.File[] list = dir.listFiles();
+        if (list == null) return null;
+        for (java.io.File f : list) {
+            java.io.File hit = f.isDirectory() ? find(f, name) : f.getName().equals(name) ? f : null;
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         boolean pad = (e.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD;
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && !pad) {
             if (e.getAction() == KeyEvent.ACTION_UP
                     && (exitDialog == null || !exitDialog.isShowing())) {
-                exitDialog = RumbleExitDialog.create(this, this::finish);
+                exitDialog = RumbleExitDialog.create(this, this::finish,
+                        getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 0) == 1
+                                ? this::pickLogTarget : null);
                 exitDialog.show();
             }
             return true;
