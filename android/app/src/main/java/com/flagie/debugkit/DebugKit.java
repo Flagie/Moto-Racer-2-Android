@@ -63,6 +63,29 @@ public final class DebugKit {
         } catch (IOException ignored) { }
     }
 
+    private static final String OLD = "lalu-";
+    private static boolean rotated;
+
+    /** Panggil saat game dibuka: file sesi lalu disimpan satu kali, yang lebih lama dibuang.
+     *  Laporan crash tidak disentuh (dihapus setelah berhasil diekspor). */
+    public static synchronized void newSession(Context c) {
+        if (rotated) return;
+        rotated = true;
+        File[] list = c.getFilesDir().listFiles();
+        if (list != null) {
+            for (File f : list) if (f.getName().startsWith(OLD)) f.delete();
+            for (File f : list) {
+                String n = f.getName();
+                if (f.isFile() && !n.startsWith(OLD) && (n.endsWith(".log")
+                        || (n.startsWith("screenshot-") && n.endsWith(".png")))) {
+                    f.renameTo(new File(f.getParentFile(), OLD + n));
+                }
+            }
+        }
+        init(c);
+        log("sesi", "=== SESI BARU ===");
+    }
+
     /** Hasil screenshot: file PNG, atau null kalau gagal. */
     public interface Shot { void done(File png); }
 
@@ -97,8 +120,9 @@ public final class DebugKit {
     /** Semua log, laporan crash, screenshot, dan logcat aplikasi sendiri dalam satu zip. */
     public static void exportZip(Context c, OutputStream target) throws IOException {
         if (dir == null) init(c);
+        java.util.List<File> crashes = new java.util.ArrayList<>();
         try (ZipOutputStream zip = new ZipOutputStream(target)) {
-            add(zip, c.getFilesDir(), "");
+            add(zip, c.getFilesDir(), "", crashes);
             zip.putNextEntry(new ZipEntry("logcat.txt"));
             try {
                 Process p = new ProcessBuilder("logcat", "-d", "-t", "3000").redirectErrorStream(true).start();
@@ -109,23 +133,26 @@ public final class DebugKit {
             }
             zip.closeEntry();
         }
+        for (File f : crashes) f.delete(); // hanya kalau zip selesai tanpa error
     }
 
     /* Hanya file debug yang diambil, jadi data pengguna tidak ikut. */
-    private static void add(ZipOutputStream zip, File folder, String prefix) throws IOException {
+    private static void add(ZipOutputStream zip, File folder, String prefix, java.util.List<File> crashes) throws IOException {
         File[] list = folder.listFiles();
         if (list == null) return;
         for (File f : list) {
             String n = f.getName();
             if (f.isDirectory()) {
-                add(zip, f, prefix + n + "/");
+                add(zip, f, prefix + n + "/", crashes);
             } else if (n.endsWith(".log") || (n.contains("crash") && n.endsWith(".txt"))
-                    || (n.startsWith("screenshot-") && n.endsWith(".png"))) {
-                zip.putNextEntry(new ZipEntry(prefix + n));
+                    || (n.contains("screenshot-") && n.endsWith(".png"))) {
+                String entry = n.startsWith(OLD) ? "sebelumnya/" + n.substring(OLD.length()) : n;
+                zip.putNextEntry(new ZipEntry(prefix + entry));
                 try (InputStream in = new FileInputStream(f)) {
                     copy(in, zip);
                 }
                 zip.closeEntry();
+                if (n.contains("crash") && n.endsWith(".txt")) crashes.add(f);
             }
         }
     }

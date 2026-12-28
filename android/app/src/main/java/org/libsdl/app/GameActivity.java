@@ -28,8 +28,8 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(android.os.Bundle state) {
+        com.flagie.debugkit.DebugKit.newSession(this); // sebelum mesin menulis log baru
         super.onCreate(state);
-        com.flagie.debugkit.DebugKit.init(this);
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); // isi area notch
         lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(lp);
