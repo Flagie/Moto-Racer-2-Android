@@ -20,6 +20,7 @@
 #include "common/prof.h"
 
 uint64_t nr_prof_gpu, nr_prof_spu, nr_prof_swr;
+bool nr_gpu_skip_sw = false; /* skip software rasterization when GPU replay is active */
 
 #define VRAM(g, x, y) ((g)->vram[(((y) & 511) << 10) | ((x) & 1023)])
 
@@ -900,8 +901,10 @@ static void cmd_polygon(psx *p)
         if (quad) rec_tri(g, &v[1], &v[2], &v[3], &ps, 0, uvb);
     }
     p->gpu.prim_pixels = 0;
-    draw_triangle(p, v[0], v[1], v[2], &ps);
-    if (quad) draw_triangle(p, v[1], v[2], v[3], &ps);
+    if (!(nr_gpu_skip_sw && g->rec)) {
+        draw_triangle(p, v[0], v[1], v[2], &ps);
+        if (quad) draw_triangle(p, v[1], v[2], v[3], &ps);
+    }
     charge_prim(p, tex, ps.semi);
 }
 
@@ -1024,7 +1027,7 @@ static void cmd_rect(psx *p)
             }
         }
     }
-    {
+    if (!(nr_gpu_skip_sw && g->rec)) {
         s32 r = c0 & 0xFF, gc = (c0 >> 8) & 0xFF, b = (c0 >> 16) & 0xFF;
         if (ps.raw) r = gc = b = 128;
         for (y = 0; y < ht; y++) {

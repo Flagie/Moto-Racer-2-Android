@@ -21,6 +21,7 @@
 #include "ui/font.h"
 
 extern int nr_ws_num, nr_ws_den; /* src/psx/gpu.c */
+extern bool nr_gpu_skip_sw;      /* src/psx/gpu.c */
 static float wide_ar = 16.0f / 9.0f;
 static bool stretch;
 
@@ -315,7 +316,7 @@ int main(int argc, char **argv)
     for (i = 1; i < argc && nargs < 24; i++) {
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
-        else if (!SDL_strcmp(argv[i], "--gpu")) gpu = true;
+        else if (!SDL_strcmp(argv[i], "--gpu")) { gpu = true; nr_gpu_skip_sw = true; }
         else if (!SDL_strcmp(argv[i], "--log")) continue; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--present") && i + 1 < argc) i++; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--wide-aspect") && i + 1 < argc) {
