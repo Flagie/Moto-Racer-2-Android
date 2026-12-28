@@ -416,6 +416,7 @@ int main(int argc, char **argv)
         down = read_touch(w, h) | read_gamepad(pad);
 #endif
         a.pad_pressed[0] = down;
+        { extern bool nr_ws_hud_corners; nr_ws_hud_corners = (pad != NULL); }
         if (!info_done) {
             const nr_gfx_settings *g = &a.opt.gfx;
             NR_INFO("info", "renderer=%s skala=%dx AA=%dx filter=%d warna24=%d pgxp=%d widescreen=%d rasio=%.2f tajam=%d stretch=%d",
