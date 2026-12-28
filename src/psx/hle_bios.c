@@ -725,9 +725,18 @@ static u32 file_open(psx *p, u32 name_addr, u32 mode)
     if (i == N_CARD_FD) return 0xFFFFFFFFu;
     b = dir_find(m, name);
     if (mode & 0x200) {             /* create: fails if the file exists */
-        if (b) { NR_INFO("card", "open %s mode %08X -> already exists", name, mode); hle_dump_state(p); return 0xFFFFFFFFu; }
-        b = dir_create(m, name, (int)(mode >> 16));
-        if (b) h->memcard_dirty[port] = true;
+        /* MR2 tidak mengenali file lama lalu menghapus "bu00:ALL" (bukan nama
+         * lengkapnya), jadi timpa file yang sama nama dan ukurannya. */
+        if (b) {
+            if (dir_size(m, b) != (mode >> 16) * 8192u) {
+                NR_INFO("card", "open %s mode %08X -> already exists", name, mode);
+                return 0xFFFFFFFFu;
+            }
+            NR_INFO("card", "open %s mode %08X -> timpa file lama", name, mode);
+        } else {
+            b = dir_create(m, name, (int)(mode >> 16));
+            if (b) h->memcard_dirty[port] = true;
+        }
     }
     NR_INFO("card", "open %s mode %08X -> %s", name, mode, b ? "ok" : "failed");
     if (!b) return 0xFFFFFFFFu;
