@@ -1042,13 +1042,15 @@ static void cmd_rect(psx *p)
                 nr_pgxp_vtx cand[NR_PGXP_CAND];
                 if (nr_pgxp_peek(g->pgxp, xy, cand)) {
                     float dx = cand[0].x + (float)g->off_x - (float)x0, dy = cand[0].y + (float)g->off_y - (float)y0;
-                    bool sub = g->pgxp->render && dx > -1.0f && dx < 1.0f && dy > -1.0f && dy < 1.0f;
-                    for (k2 = first; k2 < g->rec->n; k2++) {
-                        nr_rcmd *rc = &g->rec->cmd[k2];
-                        rc->flags |= RF_BILLBOARD;
-                        if (sub) {
-                            for (k = 0; k < 3; k++) { rc->v[k].fx += dx; rc->v[k].fy += dy; rc->v[k].fw = 0.0f; }
-                            rc->flags |= RF_PRECISE;
+                    if (dx > -1.0f && dx < 1.0f && dy > -1.0f && dy < 1.0f) {
+                        bool sub = g->pgxp->render;
+                        for (k2 = first; k2 < g->rec->n; k2++) {
+                            nr_rcmd *rc = &g->rec->cmd[k2];
+                            rc->flags |= RF_BILLBOARD;
+                            if (sub) {
+                                for (k = 0; k < 3; k++) { rc->v[k].fx += dx; rc->v[k].fy += dy; rc->v[k].fw = 0.0f; }
+                                rc->flags |= RF_PRECISE;
+                            }
                         }
                     }
                 }
