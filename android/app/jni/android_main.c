@@ -472,6 +472,17 @@ int main(int argc, char **argv)
                 pr.overlay_w = (256 * h) / 360;
                 pr.overlay_h = (32 * h) / 360;
             }
+            {
+                /* diagnosa: catat area gambar setiap kali berubah */
+                static int lw = -1, lh = -1;
+                int rx, ry, rw, rh;
+                nr_video_frame_rect(&a.opt.gfx, &pr, w, h, pr.native_w, pr.native_h, &rx, &ry, &rw, &rh);
+                if (rw != lw || rh != lh) {
+                    NR_INFO("layar", "gambar %d,%d %dx%d jendela %dx%d stretch=%d menu43=%d",
+                            rx, ry, rw, rh, w, h, (int)nr_video_stretch, (int)pr.pillarbox);
+                    lw = rw; lh = rh;
+                }
+            }
             t3 = SDL_GetTicksNS();
             vb.present(&vb, &pr);
         } else {
