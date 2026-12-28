@@ -110,6 +110,7 @@ public final class DebugKit {
     }
 
     private static boolean save(Bitmap bitmap, File png) {
+        bitmap.setHasAlpha(false); // tanpa ini bagian transparan tampak putih
         try (OutputStream out = new FileOutputStream(png)) {
             return bitmap.compress(Bitmap.CompressFormat.PNG, 100, out);
         } catch (IOException e) {
