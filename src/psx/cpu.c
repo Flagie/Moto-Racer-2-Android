@@ -205,21 +205,6 @@ void cpu_step_cop0_write(psx *p, u32 r, u32 v) { cop0_write(p, r, v); }
 #include "aot_runtime.inc"
 #endif
 
-/* diagnosa: alamat RAM kernel (< 64 KB) yang dibaca kode game, sekali per alamat */
-static void kread_log(psx *p, u32 a, u32 pc)
-{
-    static u32 seen[128];
-    static int n;
-    u32 phys = a & 0x1FFFFFFFu;
-    int i;
-    if (phys >= 0x10000u || (pc & 0x1FFFFFFFu) < 0x10000u) return;
-    for (i = 0; i < n; i++) if (seen[i] == phys) return;
-    if (n < 128) seen[n++] = phys;
-    p->krd_left--;
-    NR_INFO("card", "kread %08X pc=%08X", a, pc);
-}
-#define KREAD(a) do { if (NR_UNLIKELY(p->krd_left)) kread_log(p, (a), c->cur_pc); } while (0)
-
 void cpu_run(psx *p, u64 until)
 {
     psx_cpu *c = &p->cpu;
@@ -509,7 +494,6 @@ void cpu_run(psx *p, u64 until)
                 u32 a = vs + simm;
                 if (c->cop0[C0_SR] & 0x10000) break;
                 p->cycles += load_cost(a, 1);
-                KREAD(a);
                 LOADDELAY(rt, (u32)(s32)(s8)bus_read8(p, a));
                 break;
             }
@@ -518,7 +502,6 @@ void cpu_run(psx *p, u64 until)
                 if (a & 1) { if (ld_now_reg) { c->r[ld_now_reg] = ld_now_val; ld_now_reg = 0; } c->r[0] = 0; address_error(p, EXC_ADEL, a); continue; }
                 if (c->cop0[C0_SR] & 0x10000) break;
                 p->cycles += load_cost(a, 2);
-                KREAD(a);
                 LOADDELAY(rt, (u32)(s32)(s16)bus_read16(p, a));
                 break;
             }
@@ -539,7 +522,6 @@ void cpu_run(psx *p, u64 until)
                 if (a & 3) { if (ld_now_reg) { c->r[ld_now_reg] = ld_now_val; ld_now_reg = 0; } c->r[0] = 0; address_error(p, EXC_ADEL, a); continue; }
                 if (c->cop0[C0_SR] & 0x10000) break;
                 p->cycles += load_cost(a, 4);
-                KREAD(a);
                 LOADDELAY(rt, bus_read32(p, a));
                 break;
             }
@@ -547,7 +529,6 @@ void cpu_run(psx *p, u64 until)
                 u32 a = vs + simm;
                 if (c->cop0[C0_SR] & 0x10000) break;
                 p->cycles += load_cost(a, 1);
-                KREAD(a);
                 LOADDELAY(rt, bus_read8(p, a));
                 break;
             }
@@ -556,7 +537,6 @@ void cpu_run(psx *p, u64 until)
                 if (a & 1) { if (ld_now_reg) { c->r[ld_now_reg] = ld_now_val; ld_now_reg = 0; } c->r[0] = 0; address_error(p, EXC_ADEL, a); continue; }
                 if (c->cop0[C0_SR] & 0x10000) break;
                 p->cycles += load_cost(a, 2);
-                KREAD(a);
                 LOADDELAY(rt, bus_read16(p, a));
                 break;
             }

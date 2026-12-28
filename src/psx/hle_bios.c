@@ -104,7 +104,6 @@ struct psx_hle {
     int card_qn;
     card_fd fds[N_CARD_FD];
     int find_port, find_next;   /* firstfile/nextfile */
-    int card_trace;             /* diagnosa: sisa baris catatan setelah _card_load */
     char find_pat[24];
     u32 card_status[2];
     bool card_auto;
@@ -722,23 +721,14 @@ static u32 file_open(psx *p, u32 name_addr, u32 mode)
     int port = 0, b, i;
     const char *name = card_path(p, name_addr, &port, buf, sizeof(buf));
     u8 *m = name ? h->memcard[port] : NULL;
-    if (!m || !*name) { NR_INFO("card", "open ditolak: '%s'", buf); return 0xFFFFFFFFu; }
+    if (!m || !*name) return 0xFFFFFFFFu;
     for (i = 0; i < N_CARD_FD && h->fds[i].used; i++) {}
-    if (i == N_CARD_FD) { NR_INFO("card", "open %s: slot file penuh", name); return 0xFFFFFFFFu; }
+    if (i == N_CARD_FD) return 0xFFFFFFFFu;
     b = dir_find(m, name);
     if (mode & 0x200) {             /* create: fails if the file exists */
-        /* MR2 tidak mengenali file lama lalu menghapus "bu00:ALL" (bukan nama
-         * lengkapnya), jadi timpa file yang sama nama dan ukurannya. */
-        if (b) {
-            if (dir_size(m, b) != (mode >> 16) * 8192u) {
-                NR_INFO("card", "open %s mode %08X -> already exists", name, mode);
-                return 0xFFFFFFFFu;
-            }
-            NR_INFO("card", "open %s mode %08X -> timpa file lama", name, mode);
-        } else {
-            b = dir_create(m, name, (int)(mode >> 16));
-            if (b) h->memcard_dirty[port] = true;
-        }
+        if (b) { NR_INFO("card", "open %s mode %08X -> already exists", name, mode); hle_dump_state(p); return 0xFFFFFFFFu; }
+        b = dir_create(m, name, (int)(mode >> 16));
+        if (b) h->memcard_dirty[port] = true;
     }
     NR_INFO("card", "open %s mode %08X -> %s", name, mode, b ? "ok" : "failed");
     if (!b) return 0xFFFFFFFFu;
@@ -962,10 +952,6 @@ static void unimpl(psx *p, char tbl, u32 n)
 
 static void fn_a(psx *p, u32 n)
 {
-    if (p->hle->card_trace > 0 && n != 0xAB) {
-        p->hle->card_trace--;
-        NR_INFO("card", "trace A(%02X) a0=%08X a1=%08X a2=%08X ra=%08X", n, R(p, 4), R(p, 5), R(p, 6), R(p, 31));
-    }
     psx_hle *h = p->hle;
     u32 a0 = R(p, 4), a1 = R(p, 5), a2 = R(p, 6);
     h->calls_a[n & 0xFF]++;
@@ -1071,7 +1057,7 @@ static void fn_a(psx *p, u32 n)
     case 0x70: ret(p, 0); break; /* _bu_init */
     case 0x72: ret(p, 0); break; /* _96_remove: the HLE kernel never installs the CD handlers */
     case 0xAB: ret(p, card_queue(p, 3, a0, 0, 0) ? 1 : 0); break;
-    case 0xAC: h->card_trace = 60; p->krd_left = 100; ret(p, card_queue(p, 4, a0, 0, 0) ? 1 : 0); break;
+    case 0xAC: ret(p, card_queue(p, 4, a0, 0, 0) ? 1 : 0); break;
     case 0xAD: h->card_auto = a0 != 0; ret(p, 0); break;
     default: unimpl(p, 'A', n); break;
     }
@@ -1079,10 +1065,6 @@ static void fn_a(psx *p, u32 n)
 
 static void fn_b(psx *p, u32 n)
 {
-    if (p->hle->card_trace > 0 && n != 0x07 && n != 0x0B && n != 0x17 && !(n == 0x35 && R(p, 4) == 1)) {
-        p->hle->card_trace--;
-        NR_INFO("card", "trace B(%02X) a0=%08X a1=%08X a2=%08X ra=%08X", n, R(p, 4), R(p, 5), R(p, 6), R(p, 31));
-    }
     psx_hle *h = p->hle;
     u32 a0 = R(p, 4), a1 = R(p, 5), a2 = R(p, 6), a3 = R(p, 7);
     h->calls_b[n & 0xFF]++;
@@ -1191,9 +1173,6 @@ static void fn_b(psx *p, u32 n)
         int port = 0, b;
         const char *name = card_path(p, a0, &port, buf, sizeof(buf));
         u8 *m = name ? h->memcard[port] : NULL;
-        NR_INFO("card", "%s arg '%s' addr %08X -> name '%s' block %d",
-                n == 0x41 ? "format" : "erase", buf, a0, name ? name : "(path ditolak)",
-                m && name ? dir_find(m, name) : -1);
         if (!m) { ret(p, 0); break; }
         if (n == 0x41) card_format(m);
         else if ((b = dir_find(m, name)) != 0) dir_erase(m, b);
@@ -1461,7 +1440,7 @@ void hle_reset(psx *p)
     /* control blocks */
     memset(p->ram + K_EXCB, 0, 0x1000);
     /* tabel perangkat (DCB) seperti BIOS asli: MR2 membaca [0x150]/[0x154] saat
-     * mengecek memory card. Satu entri "bu"; 16 fungsinya sementara hanya
+     * mengecek memory card. Satu entri "bu"; 16 fungsinya hanya
      * dicatat (stub B(E0)..B(EF)) supaya ketahuan mana yang dipakai game. */
     kw(p, 0x150, 0x80000000u | K_DCB);
     kw(p, 0x154, 0x50);
