@@ -296,26 +296,16 @@ static void blend(glb *d, int mode)
 
 static void draw_verts(glb *d, const nr_gvtx *v, int n)
 {
-    size_t bytes = (size_t)n * sizeof(nr_gvtx);
+    uint64_t t0, t1;
     if (n <= 0) return;
-    if (n > d->vbo_cap) {
-        d->vbo_cap = n * 2;
-        d->vbo_off = 0;
-        GL.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)d->vbo_cap * sizeof(nr_gvtx)), NULL, GL_STREAM_DRAW);
-    } else if (d->vbo_off + n > d->vbo_cap) {
-        /* orphan the ring buffer instead of stalling on in-flight GPU draws */
-        d->vbo_off = 0;
-        GL.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)d->vbo_cap * sizeof(nr_gvtx)), NULL, GL_STREAM_DRAW);
-    }
-    {
-        uint64_t t0 = nr_prof_now(), t1;
-        GL.BufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)d->vbo_off * sizeof(nr_gvtx)), (GLsizeiptr)bytes, v);
-        t1 = nr_prof_now();
-        GL.DrawArrays(GL_TRIANGLES, d->vbo_off, n);
-        nr_diag_vbuf_ns += t1 - t0;
-        nr_diag_call_ns += nr_prof_now() - t1;
-    }
-    d->vbo_off += n;
+    t0 = nr_prof_now();
+    /* a fresh buffer per draw: BufferSubData into a buffer the GPU may still
+     * be reading stalled for milliseconds on Adreno */
+    GL.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)n * sizeof(nr_gvtx)), v, GL_STREAM_DRAW);
+    t1 = nr_prof_now();
+    GL.DrawArrays(GL_TRIANGLES, 0, n);
+    nr_diag_vbuf_ns += t1 - t0;
+    nr_diag_call_ns += nr_prof_now() - t1;
 }
 
 static void quad_draw(glb *d, int prog, GLuint tex, int x0, int y0, int x1, int y1)
