@@ -720,7 +720,7 @@ static void pgxp_sort_frame(psx_gpu *g, nr_rlist *l)
                 if (r->v[k].fx > hi) hi = r->v[k].fx;
             }
             float anchor = (float)r->clip_x1 + width * 0.5f;
-            if (nr_ws_hud_corners && n3d >= 100u && covered < 0.5f) {
+            if (nr_ws_hud_corners && n3d >= 1500u && covered < 0.5f) {
                 float height = (float)(r->clip_y2 - r->clip_y1 + 1);
                 float mid = (lo + hi) * 0.5f;
                 float midy = (r->v[0].fy + r->v[1].fy + (n > 2 ? r->v[2].fy : r->v[1].fy)) / (float)n;
