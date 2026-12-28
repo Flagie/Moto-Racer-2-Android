@@ -233,6 +233,7 @@ int main(int argc, char **argv)
         SDL_GetRenderOutputSize(ren, &w, &h);
         down = read_touch(w, h) | read_gamepad(pad);
         a.pad_pressed[0] = down;
+        { extern bool nr_ws_hud_corners; nr_ws_hud_corners = (pad != NULL); }
         nr_app_frame(&a);
         /* Android bisa mematikan aplikasi kapan saja: simpan memory card tiap ~2 detik
          * (hanya menulis kalau isinya berubah) */
