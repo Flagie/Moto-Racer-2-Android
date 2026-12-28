@@ -28,6 +28,7 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        com.flagie.debugkit.DebugKit.init(this);
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); // pakai area kamera juga
         lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(lp);

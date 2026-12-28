@@ -18,7 +18,7 @@ final class RumbleExitDialog {
     private RumbleExitDialog() {
     }
 
-    static Dialog create(Activity a, Runnable onExit, Runnable onSaveLog) {
+    static Dialog create(Activity a, Runnable onExit, Runnable onSaveLog, Runnable onDebug) {
         final float d = a.getResources().getDisplayMetrics().density;
         final Dialog dialog = new Dialog(a);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -83,6 +83,19 @@ final class RumbleExitDialog {
             LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, Math.round(44 * d));
             under.topMargin = Math.round(8 * d);
             body.addView(log, under);
+        }
+
+        if (onDebug != null) {
+            Button debug = new Button(a);
+            debug.setText("Debug");
+            RumbleUi.slant(debug, false);
+            debug.setOnClickListener(v -> {
+                dialog.dismiss();
+                onDebug.run();
+            });
+            LinearLayout.LayoutParams lower = new LinearLayout.LayoutParams(-1, Math.round(44 * d));
+            lower.topMargin = Math.round(8 * d);
+            body.addView(debug, lower);
         }
 
         dialog.setContentView(root);

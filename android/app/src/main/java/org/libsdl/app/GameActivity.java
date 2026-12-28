@@ -8,6 +8,7 @@ public class GameActivity extends SDLActivity {
     private android.app.Dialog exitDialog;
 
     static native void nativeTouchInput(int mask, int stickX, int stickY);
+    private static native void nativeDebugProfile();
 
     private RumbleTouchOverlay touch;
     private final android.os.Handler poll = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -28,6 +29,7 @@ public class GameActivity extends SDLActivity {
     @Override
     protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
+        com.flagie.debugkit.DebugKit.init(this);
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); // isi area notch
         lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(lp);
@@ -77,6 +79,30 @@ public class GameActivity extends SDLActivity {
 
     private static final int SAVE_LOG = 4001;
 
+    private static final int SAVE_DEBUG = 4002;
+
+    private void debugMenu() {
+        String[] items = {
+            RumbleUi.t(this, "Screenshot", "Screenshot"),
+            RumbleUi.t(this, "Profile 10 seconds", "Profil 10 detik"),
+            RumbleUi.t(this, "Export all logs (.zip)", "Ekspor semua log (.zip)") };
+        new android.app.AlertDialog.Builder(this).setTitle("Debug").setItems(items, (d, which) -> {
+            if (which == 0) {
+                com.flagie.debugkit.DebugKit.screenshot(this, mSurface, png -> android.widget.Toast.makeText(this,
+                        png != null ? RumbleUi.t(this, "Screenshot saved", "Screenshot tersimpan")
+                                : RumbleUi.t(this, "Screenshot failed", "Screenshot gagal"),
+                        android.widget.Toast.LENGTH_SHORT).show());
+            } else if (which == 1) {
+                nativeDebugProfile();
+            } else {
+                startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                        .setType("application/zip")
+                        .putExtra(android.content.Intent.EXTRA_TITLE, "mr2-debug.zip"), SAVE_DEBUG);
+            }
+        }).show();
+    }
+
     private void pickLogTarget() {
         startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(android.content.Intent.CATEGORY_OPENABLE)
@@ -86,6 +112,17 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onActivityResult(int request, int result, android.content.Intent data) {
+        if (request == SAVE_DEBUG) {
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            String text = RumbleUi.t(this, "Logs saved", "Log tersimpan");
+            try {
+                com.flagie.debugkit.DebugKit.exportZip(this, getContentResolver().openOutputStream(data.getData()));
+            } catch (Exception e) {
+                text = RumbleUi.t(this, "Failed to save logs", "Gagal menyimpan log");
+            }
+            android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         if (request != SAVE_LOG) {
             super.onActivityResult(request, result, data);
             return;
@@ -125,7 +162,9 @@ public class GameActivity extends SDLActivity {
                     && (exitDialog == null || !exitDialog.isShowing())) {
                 exitDialog = RumbleExitDialog.create(this, this::finish,
                         getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) == 1
-                                ? this::pickLogTarget : null);
+                                ? this::pickLogTarget : null,
+                        getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) == 1
+                                ? this::debugMenu : null);
                 exitDialog.show();
             }
             return true;

@@ -15,6 +15,7 @@
 #include "common/prof.h"
 #include "sysinfo.h"
 #include "common/paths.h"
+#include "common/crash.h"
 #include "render/rlist.h"
 #include "render/gpu_replay.h"
 #include "platform/video.h"
@@ -57,6 +58,14 @@ static void stat_add(stat_ns *s, Uint64 v) { s->sum += v; if (v > s->max) s->max
 #ifdef __ANDROID__
 /* tombol sentuh digambar di Java (RumbleTouchOverlay); bit aktif-rendah */
 static SDL_AtomicInt touch_mask;
+static SDL_AtomicInt want_profile; /* tombol "Profil 10 detik" di menu Debug */
+
+JNIEXPORT void JNICALL
+Java_org_libsdl_app_GameActivity_nativeDebugProfile(JNIEnv *env, jclass cls)
+{
+    (void)env; (void)cls;
+    SDL_SetAtomicInt(&want_profile, 1);
+}
 
 /* Android Performance Hint API (ADPF, API 31+), dimuat dinamis agar tetap jalan di API lama */
 typedef struct APerformanceHintManager APerformanceHintManager;
@@ -321,7 +330,10 @@ int main(int argc, char **argv)
     nr_paths_init();
     /* log ke file hanya kalau Log debug = On di launcher */
     for (i = 1; i < argc; i++)
-        if (!SDL_strcmp(argv[i], "--log")) nr_log_set_file(logf);
+        if (!SDL_strcmp(argv[i], "--log")) {
+            nr_log_set_file(logf);
+            nr_crash_init("nrengine", home); /* laporan crash: nrengine-crash-*.txt */
+        }
     NR_INFO("render", "display API: %s", SDL_GetRendererName(ren));
     nr_options_default(&a.opt);
     args[0] = "nrengine"; args[1] = disc;
@@ -389,7 +401,7 @@ int main(int argc, char **argv)
         Uint64 now;
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) run = false;
-            else if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) { NR_INFO("app", "ke latar belakang (frame %u)", (unsigned)a.frame); hle_flush_memcards(a.p); }
+            else if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) { NR_INFO("app", "ke latar belakang (frame %u)", (unsigned)a.frame); hle_flush_memcards(a.p); hle_dump_state(a.p); /* ringkasan panggilan BIOS */ }
             else if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) NR_INFO("app", "kembali ke layar (frame %u)", (unsigned)a.frame);
             else if (e.type == SDL_EVENT_GAMEPAD_ADDED && !pad) pad = SDL_OpenGamepad(e.gdevice.which);
             else if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && e.gdevice.which == SDL_GetGamepadID(pad)) { SDL_CloseGamepad(pad); pad = NULL; }
@@ -419,6 +431,13 @@ int main(int argc, char **argv)
             }
             info_done = true;
         }
+#ifdef __ANDROID__
+        if (SDL_CompareAndSwapAtomicInt(&want_profile, 1, 0) && a.opt.prof_to <= (int)a.frame) {
+            a.opt.prof_from = (int)a.frame;
+            a.opt.prof_to = (int)a.frame + 600;
+            NR_INFO("prof", "profil dimulai (600 frame)");
+        }
+#endif
         t0 = SDL_GetTicksNS();
         nr_app_frame(&a);
         t1 = SDL_GetTicksNS();
@@ -527,6 +546,12 @@ int main(int argc, char **argv)
             SDL_snprintf(info_perf, sizeof(info_perf), "game %.0f emu %.1fms lambat %d",
                     (double)(a.p->gpu.flips - st.flips) / secs, AVG_MS(st.emu), st.slow);
             info_rev++;
+            {
+                static u32 last_sectors;
+                u32 now_sectors = (u32)a.p->cd.sectors_read;
+                NR_INFO("disc", "sektor dibaca %u (total %u)", now_sectors - last_sectors, now_sectors);
+                last_sectors = now_sectors;
+            }
             NR_INFO("perf", "%.1f fps | game %.1f fps | rata/maks ms: emu %.1f/%.1f gambar %.1f/%.1f tampil %.1f/%.1f total %.1f/%.1f | lambat %d/60 | prim %llu cmd %llu per frame | audio kosong %d",
                     fps, (double)(a.p->gpu.flips - st.flips) / secs,
                     AVG_MS(st.emu), MAX_MS(st.emu), AVG_MS(st.img), MAX_MS(st.img),
