@@ -52,6 +52,8 @@ extern u64 nr_replay_draws, nr_replay_copies, nr_replay_copy_pixels;
 /* diagnosa: waktu dan jumlah tiap operasi renderer GPU */
 enum { NR_DIAG_DRAW, NR_DIAG_UPLOAD, NR_DIAG_FILL, NR_DIAG_COPY, NR_DIAG_REFRESH, NR_DIAG_N };
 extern u64 nr_diag_ns[NR_DIAG_N], nr_diag_count[NR_DIAG_N], nr_diag_up_pixels;
+/* rincian satu draw: isi buffer titik dan panggilan gambar (bagian dari NR_DIAG_DRAW) */
+extern u64 nr_diag_vbuf_ns, nr_diag_call_ns;
 extern u64 nr_replay_opaque_draws, nr_replay_semi_tex_draws;
 extern u64 nr_replay_copy_tex, nr_replay_copy_clut, nr_replay_copy_mask, nr_replay_copy_rcopy;
 

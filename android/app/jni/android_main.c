@@ -587,6 +587,10 @@ int main(int argc, char **argv)
                                 ms[NR_DIAG_COPY], (unsigned long long)(nr_diag_count[NR_DIAG_COPY] / 60),
                                 ms[NR_DIAG_REFRESH], (unsigned long long)(nr_diag_count[NR_DIAG_REFRESH] / 60),
                                 AVG_MS(st.exec) - sum);
+                        /* termasuk quad unggah/isi/salin, bukan hanya draw */
+                        NR_INFO("diag", "rinci draw: buffer %.1f ms | DrawArrays %.1f ms",
+                                nr_diag_vbuf_ns / 60e6, nr_diag_call_ns / 60e6);
+                        nr_diag_vbuf_ns = nr_diag_call_ns = 0;
                         SDL_zeroa(nr_diag_ns); SDL_zeroa(nr_diag_count); nr_diag_up_pixels = 0;
                         SDL_zero(st.exec);
                     }

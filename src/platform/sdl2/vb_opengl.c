@@ -307,8 +307,14 @@ static void draw_verts(glb *d, const nr_gvtx *v, int n)
         d->vbo_off = 0;
         GL.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)d->vbo_cap * sizeof(nr_gvtx)), NULL, GL_STREAM_DRAW);
     }
-    GL.BufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)d->vbo_off * sizeof(nr_gvtx)), (GLsizeiptr)bytes, v);
-    GL.DrawArrays(GL_TRIANGLES, d->vbo_off, n);
+    {
+        uint64_t t0 = nr_prof_now(), t1;
+        GL.BufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)d->vbo_off * sizeof(nr_gvtx)), (GLsizeiptr)bytes, v);
+        t1 = nr_prof_now();
+        GL.DrawArrays(GL_TRIANGLES, d->vbo_off, n);
+        nr_diag_vbuf_ns += t1 - t0;
+        nr_diag_call_ns += nr_prof_now() - t1;
+    }
     d->vbo_off += n;
 }
 
