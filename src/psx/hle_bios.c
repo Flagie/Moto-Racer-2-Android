@@ -76,6 +76,14 @@ typedef struct {
     int step;       /* _card_load: next directory sector (0..15) */
 } card_op;
 
+/* open memory card file (BIOS file I/O); fd = index + 2 */
+#define N_CARD_FD 8
+typedef struct {
+    bool used, async;
+    int port, block;    /* first directory entry, 1..15 */
+    u32 pos;
+} card_fd;
+
 struct psx_hle {
     u32 hook_addr;
     bool clear_rcnt[4];
@@ -93,6 +101,9 @@ struct psx_hle {
     bool card_new[2];
     card_op card_q[8];
     int card_qn;
+    card_fd fds[N_CARD_FD];
+    int find_port, find_next;   /* firstfile/nextfile */
+    char find_pat[24];
     u32 card_status[2];
     bool card_auto;
     u32 heap_start, heap_size;
@@ -555,6 +566,8 @@ static void card_process(psx *p)
     m = h->memcard[o->port];
     if (!m) {
         card_finish(p, o, bu, 0x0100);                       /* no card: timeout */
+    } else if (o->kind == 5) {
+        card_finish(p, o, true, 0x0004);                     /* async file read/write done */
     } else if (h->card_new[o->port]) {
         card_finish(p, o, bu, 0x2000);                       /* "new card" until _new_card or a write */
     } else {
@@ -605,6 +618,180 @@ static void card_process(psx *p)
         default: break;
         }
     }
+}
+
+/* ------------------------------------------------------------ card files */
+
+/* Card layout (psx-spx "Memory Card Data Format"): block 0 holds one 128-byte
+ * directory frame per block 1..15: state at 0 (51h first, 52h middle, 53h
+ * last, Ax free), size at 4, next block - 1 at 8, name at 0Ah, XOR at 7Fh. */
+static void dir_sum(u8 *f)
+{
+    u8 x = 0;
+    int i;
+    for (i = 0; i < 127; i++) x ^= f[i];
+    f[127] = x;
+}
+
+static int dir_find(const u8 *m, const char *name)
+{
+    int i;
+    for (i = 1; i < 16; i++)
+        if (m[i * 128] == 0x51 && strncmp((const char *)m + i * 128 + 10, name, 20) == 0) return i;
+    return 0;
+}
+
+static int dir_next(const u8 *m, int b)
+{
+    int n = m[b * 128 + 8] | (m[b * 128 + 9] << 8);
+    return n < 15 ? n + 1 : 0;
+}
+
+static u32 dir_size(const u8 *m, int b)
+{
+    const u8 *f = m + b * 128;
+    return (u32)f[4] | ((u32)f[5] << 8) | ((u32)f[6] << 16) | ((u32)f[7] << 24);
+}
+
+static int dir_create(u8 *m, const char *name, int blocks)
+{
+    int list[15], n = 0, i;
+    if (blocks < 1 || blocks > 15) return 0;
+    for (i = 1; i < 16 && n < blocks; i++) if ((m[i * 128] & 0xF0) == 0xA0) list[n++] = i;
+    if (n < blocks) return 0;
+    for (i = 0; i < n; i++) {
+        u8 *f = m + list[i] * 128;
+        u32 size = (u32)blocks * 8192u;
+        int next = i + 1 < n ? list[i + 1] - 1 : 0xFFFF;
+        memset(f, 0, 128);
+        f[0] = i == 0 ? 0x51 : i + 1 < n ? 0x52 : 0x53;
+        if (i == 0) {
+            f[4] = (u8)size; f[5] = (u8)(size >> 8); f[6] = (u8)(size >> 16); f[7] = (u8)(size >> 24);
+            strncpy((char *)f + 10, name, 20);
+        }
+        f[8] = (u8)next; f[9] = (u8)(next >> 8);
+        dir_sum(f);
+    }
+    return list[0];
+}
+
+static void dir_erase(u8 *m, int b)
+{
+    int guard = 0;
+    while (b && guard++ < 15) {
+        u8 *f = m + b * 128;
+        int next = dir_next(m, b);
+        f[0] = (u8)(0xA0 | (f[0] & 0x0F));
+        dir_sum(f);
+        b = next;
+    }
+}
+
+/* address in the card image of byte "pos" of a file, NULL past its end */
+static u8 *file_at(u8 *m, int b, u32 pos)
+{
+    u32 i;
+    for (i = 0; i < pos / 8192u && b; i++) b = dir_next(m, b);
+    return b ? m + (u32)b * 8192u + pos % 8192u : NULL;
+}
+
+/* "bu00:NAME" (slot 1) or "bu10:NAME" (slot 2) */
+static const char *card_path(psx *p, u32 addr, int *port, char *buf, size_t n)
+{
+    char *c;
+    psx_ram_strcpy_out(p, addr, buf, n);
+    if (buf[0] != 'b' || buf[1] != 'u') return NULL;
+    *port = buf[2] == '1';
+    c = strchr(buf, ':');
+    return c ? c + 1 : NULL;
+}
+
+static card_fd *fd_get(psx_hle *h, u32 fd)
+{
+    if (fd < 2 || fd >= 2 + N_CARD_FD || !h->fds[fd - 2].used) return NULL;
+    return h->memcard[h->fds[fd - 2].port] ? &h->fds[fd - 2] : NULL;
+}
+
+static u32 file_open(psx *p, u32 name_addr, u32 mode)
+{
+    psx_hle *h = p->hle;
+    char buf[64];
+    int port = 0, b, i;
+    const char *name = card_path(p, name_addr, &port, buf, sizeof(buf));
+    u8 *m = name ? h->memcard[port] : NULL;
+    if (!m || !*name) return 0xFFFFFFFFu;
+    for (i = 0; i < N_CARD_FD && h->fds[i].used; i++) {}
+    if (i == N_CARD_FD) return 0xFFFFFFFFu;
+    b = dir_find(m, name);
+    if (mode & 0x200) {             /* create: fails if the file exists */
+        if (b) return 0xFFFFFFFFu;
+        b = dir_create(m, name, (int)(mode >> 16));
+        if (b) h->memcard_dirty[port] = true;
+    }
+    NR_INFO("card", "open %s mode %08X -> %s", name, mode, b ? "ok" : "failed");
+    if (!b) return 0xFFFFFFFFu;
+    h->fds[i].used = true;
+    h->fds[i].async = (mode & 0x8000) != 0;
+    h->fds[i].port = port;
+    h->fds[i].block = b;
+    h->fds[i].pos = 0;
+    return (u32)i + 2;
+}
+
+static u32 file_transfer(psx *p, u32 fd, u32 addr, u32 len, bool wr)
+{
+    psx_hle *h = p->hle;
+    card_fd *f = fd_get(h, fd);
+    u8 *m;
+    u32 i;
+    if (!f) return 0xFFFFFFFFu;
+    m = h->memcard[f->port];
+    if (f->async && !card_queue(p, 5, (u32)f->port << 4, 0, 0)) return 0xFFFFFFFFu;
+    for (i = 0; i < len; i++) {
+        u8 *d = file_at(m, f->block, f->pos);
+        if (!d) break;
+        if (wr) *d = psx_ram_r8(p, addr + i);
+        else psx_ram_w8(p, addr + i, *d);
+        f->pos++;
+    }
+    if (wr) {
+        h->memcard_dirty[f->port] = true;
+        h->card_new[f->port] = false;
+    }
+    NR_INFO("card", "%s %u/%u byte%s", wr ? "write" : "read", i, len, f->async ? " (async)" : "");
+    return f->async ? 0 : i;
+}
+
+static bool name_match(const char *pat, const char *s)
+{
+    for (; *pat; pat++, s++) {
+        if (*pat == '*') return true;
+        if (*pat != '?' && *pat != *s) return false;
+        if (!*s) return false;
+    }
+    return !*s;
+}
+
+/* struct DIRENTRY: name[20], attr, size, next, head (sector), system[4] */
+static u32 file_find(psx *p, u32 ent)
+{
+    psx_hle *h = p->hle;
+    u8 *m = h->memcard[h->find_port];
+    while (m && h->find_next < 16) {
+        int b = h->find_next++, i;
+        char name[21];
+        if (m[b * 128] != 0x51) continue;
+        memcpy(name, m + b * 128 + 10, 20);
+        name[20] = 0;
+        if (!name_match(h->find_pat, name)) continue;
+        for (i = 0; i < 20; i++) psx_ram_w8(p, ent + (u32)i, (u8)name[i]);
+        psx_ram_w32(p, ent + 20, 0x50);
+        psx_ram_w32(p, ent + 24, dir_size(m, b));
+        psx_ram_w32(p, ent + 28, 0);
+        psx_ram_w32(p, ent + 32, (u32)b * 64u);
+        return ent;
+    }
+    return 0;
 }
 
 /* ------------------------------------------------------------ pads */
@@ -956,6 +1143,52 @@ static void fn_b(psx *p, u32 n)
     case 0x18: h->hook_addr = 0; ret(p, 0x80000000u | K_HOOKDEF); break;
     case 0x19: h->hook_addr = a0; ret(p, 0); break;
     case 0x20: undeliver_event(p, a0, a1); ret(p, 0); break;
+    case 0x32: ret(p, file_open(p, a0, a1)); break;
+    case 0x33: { /* lseek(fd, offset, whence) */
+        card_fd *f = fd_get(h, a0);
+        if (!f) { ret(p, 0xFFFFFFFFu); break; }
+        f->pos = a2 == 1 ? f->pos + a1 : a1;
+        ret(p, f->pos);
+        break;
+    }
+    case 0x34: ret(p, file_transfer(p, a0, a1, a2, false)); break;
+    case 0x35:
+        if (a0 == 1) { /* write to stdout */
+            u32 i;
+            for (i = 0; i < a2 && i < 512; i++) { char c[2] = { (char)psx_ram_r8(p, a1 + i), 0 }; tty_out(p, c); }
+            ret(p, a2);
+        } else ret(p, file_transfer(p, a0, a1, a2, true));
+        break;
+    case 0x36: { /* close */
+        card_fd *f = fd_get(h, a0);
+        if (!f) { ret(p, 0xFFFFFFFFu); break; }
+        f->used = false;
+        ret(p, a0);
+        break;
+    }
+    case 0x41: case 0x45: { /* format(device) / erase(name) */
+        char buf[64];
+        int port = 0, b;
+        const char *name = card_path(p, a0, &port, buf, sizeof(buf));
+        u8 *m = name ? h->memcard[port] : NULL;
+        if (!m) { ret(p, 0); break; }
+        if (n == 0x41) card_format(m);
+        else if ((b = dir_find(m, name)) != 0) dir_erase(m, b);
+        else { ret(p, 0); break; }
+        h->memcard_dirty[port] = true;
+        ret(p, 1);
+        break;
+    }
+    case 0x42: { /* firstfile(pattern, direntry) */
+        char buf[64];
+        const char *name = card_path(p, a0, &h->find_port, buf, sizeof(buf));
+        if (!name) { ret(p, 0); break; }
+        nr_strlcpy(h->find_pat, *name ? name : "*", sizeof(h->find_pat));
+        h->find_next = 1;
+        ret(p, file_find(p, a1));
+        break;
+    }
+    case 0x43: ret(p, file_find(p, a0)); break; /* nextfile(direntry) */
     case 0x38: psx_halt(p, "the game called exit(%d)", (int)a0); break;
     case 0x3F: { char s[512]; psx_ram_strcpy_out(p, a0, s, sizeof(s)); tty_out(p, s); tty_out(p, "\n"); ret(p, 0); break; }
     case 0x4A: h->pad_enable = a0 != 0; ret(p, 0); break;  /* InitCARD2(pad_enable) */
