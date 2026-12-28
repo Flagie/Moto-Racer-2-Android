@@ -583,6 +583,7 @@ static void pgxp_line_end(psx_gpu *g, nr_rvtx *o, const vtx *v)
  * what the game drew. */
 /* lebar tampilan bisa diatur frontend: 3/4 = 16:9, 3/5 = 20:9, 4/7 = 21:9 */
 int nr_ws_num = 3, nr_ws_den = 4;
+bool nr_ws_menu_stretch = false; /* Stretch penuh: menu ber-3D jangan disempitkan */
 #define NR_WS_NUM ((float)nr_ws_num)
 #define NR_WS_DEN ((float)nr_ws_den)
 #define NR_WS_MIN_3D 16u /* projected triangles that make a frame 3D */
@@ -688,7 +689,10 @@ static void pgxp_sort_frame(psx_gpu *g, nr_rlist *l)
      * without drawing at 30 fps) keeps the last choice. */
     {
         bool before = c->ws_pillarbox;
-        if (n3d >= NR_WS_MIN_3D) {
+        if (nr_ws_menu_stretch && covered >= 0.9f && n3d < 1500u) {
+            /* menu pilih mobil/map: latar 2D penuh dengan sedikit 3D */
+            c->ws_pillarbox = true;
+        } else if (n3d >= NR_WS_MIN_3D) {
             c->ws_pillarbox = false;
             c->ws_last3d = g->frame_count;
         } else if (covered >= 0.9f && g->frame_count - c->ws_last3d > 8) {
