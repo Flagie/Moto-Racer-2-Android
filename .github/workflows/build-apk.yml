@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   apk:
@@ -37,36 +37,8 @@ jobs:
         working-directory: android
         run: bash ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Tanda tangani dengan kunci tetap
-        env:
-          KUNCI: ${{ secrets.KUNCI_APK }}
-        run: |
-          test -n "$KUNCI" || { echo "::error::Secret KUNCI_APK belum diisi"; exit 1; }
-          echo "$KUNCI" | base64 -d > "$RUNNER_TEMP/kunci.p12"
-          SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
-          "$SIGNER" sign --ks "$RUNNER_TEMP/kunci.p12" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android "$APK"
-          "$SIGNER" verify --print-certs "$APK"
-          rm "$RUNNER_TEMP/kunci.p12"
-
-      - name: Beri nama APK sesuai versi
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk "NascarRumble-v1.0.${{ github.run_number }}.apk"
-
       - uses: actions/upload-artifact@v4
         with:
-          name: NascarRumble-v1.0.${{ github.run_number }}
-          path: NascarRumble-v1.0.${{ github.run_number }}.apk
+          name: MR2-TesBoot-v1.0.${{ github.run_number }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-      - name: Terbitkan di Releases
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="v1.0.${{ github.run_number }}"
-          APK="NascarRumble-$TAG.apk"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "NASCAR Rumble $TAG" --generate-notes --latest
-          fi
