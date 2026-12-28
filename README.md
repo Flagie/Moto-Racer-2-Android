@@ -1,8 +1,8 @@
-# NASCAR Rumble Android
+# Moto Racer 2
 
 Unofficial Android port of [NR Engine](https://github.com/ChromusMaster/Nascar-Rumble-PC) by **Flagie**.
 
-Play NASCAR Rumble (PlayStation, 2000) natively on your phone, using your own disc.
+Play Moto Racer 2 (PlayStation, 2000) natively on your phone, using your own disc.
 
 ## Features
 - 16:9 widescreen and 1x–4x internal resolution
@@ -13,7 +13,7 @@ Play NASCAR Rumble (PlayStation, 2000) natively on your phone, using your own di
 
 ## Requirements
 - arm64 phone with Android 9 or newer
-- Your own `.bin` image of NASCAR Rumble USA (SLUS-01068)
+- Your own `.bin` image of Moto Racer 2
 
 This repository contains **no game data**.
 
