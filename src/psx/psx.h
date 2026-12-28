@@ -396,6 +396,7 @@ struct psx {
     u64 stall;
     u32 stall_pc;
     u32 watch_write;    /* debug: log writes to this RAM word */
+    u32 krd_left;       /* diagnosa: catat bacaan game ke RAM kernel (sisa baris) */
     u32 cycles_per_instr;  /* base CPI (timing model) */
     u32 cpu_overclock;     /* enhancement: instructions per base cycle (1 = console) */
     u32 oc_count;

@@ -1070,7 +1070,7 @@ static void fn_a(psx *p, u32 n)
     case 0x70: ret(p, 0); break; /* _bu_init */
     case 0x72: ret(p, 0); break; /* _96_remove: the HLE kernel never installs the CD handlers */
     case 0xAB: ret(p, card_queue(p, 3, a0, 0, 0) ? 1 : 0); break;
-    case 0xAC: h->card_trace = 60; ret(p, card_queue(p, 4, a0, 0, 0) ? 1 : 0); break;
+    case 0xAC: h->card_trace = 60; p->krd_left = 100; ret(p, card_queue(p, 4, a0, 0, 0) ? 1 : 0); break;
     case 0xAD: h->card_auto = a0 != 0; ret(p, 0); break;
     default: unimpl(p, 'A', n); break;
     }
