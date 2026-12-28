@@ -337,9 +337,12 @@ int main(int argc, char **argv)
     NR_INFO("render", "display API: %s", SDL_GetRendererName(ren));
     nr_options_default(&a.opt);
     args[0] = "nrengine"; args[1] = disc;
+    bool fps30 = false;   /* gambar layar tiap 2 frame; emulasi tetap 60 */
+    unsigned tick = 0;
     for (i = 1; i < argc && nargs < 24; i++) {
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
+        else if (!SDL_strcmp(argv[i], "--fps30")) fps30 = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--info")) show_info = true;
         else if (!SDL_strcmp(argv[i], "--pgxp-light")) nr_pgxp_light = true;
         else if (!SDL_strncmp(argv[i], "--pgxp-far=", 11)) nr_pgxp_far = (float)SDL_atoi(argv[i] + 11);
@@ -477,9 +480,9 @@ int main(int argc, char **argv)
             if (h > 0 && nr_canvas_resize(&cv, 256, 32)) {
                 static int last_fps_int = -1, last_rev = -1;
                 int fps_int = (int)(fps + 0.5f);
-                if (fps_int != last_fps_int || info_rev != last_rev) {
+                if (!(fps30 && (tick & 1)) && (fps_int != last_fps_int || info_rev != last_rev)) {
                     nr_canvas_clear(&cv);
-                    SDL_snprintf(text, sizeof(text), "%d FPS GPU", fps_int);
+                    SDL_snprintf(text, sizeof(text), "%d FPS GPU", fps30 ? (fps_int + 1) / 2 : fps_int);
                     nr_canvas_text(&cv, 0, 0, 1, 0xFFFFFFFFu, text);
                     if (show_info) {
                         nr_canvas_text(&cv, 0, 11, 1, 0xFFFFFFFFu, info_cfg);
@@ -509,7 +512,7 @@ int main(int argc, char **argv)
                 }
             }
             t3 = SDL_GetTicksNS();
-            vb.present(&vb, &pr);
+            if (!(fps30 && (tick & 1))) vb.present(&vb, &pr);
         } else {
         px = nr_app_picture(&a, &pw, &ph, &nh);
         if (px && pw > 0 && ph > 0) {
@@ -521,7 +524,8 @@ int main(int argc, char **argv)
             if (tex) { SDL_Rect r = { 0, 0, pw, ph }; SDL_UpdateTexture(tex, &r, px, pw * 4); SDL_SetTextureScaleMode(tex, sharp ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR); }
         }
         t3 = SDL_GetTicksNS();
-        draw(ren, tex, pw, ph, a.opt.gfx.widescreen && !(a.rec && a.rec->display.pillarbox), down, fps);
+        if (!(fps30 && (tick & 1)))
+            draw(ren, tex, pw, ph, a.opt.gfx.widescreen && !(a.rec && a.rec->display.pillarbox), down, fps30 ? fps / 2 : fps);
         }
 
         now = SDL_GetTicksNS();
@@ -614,6 +618,7 @@ int main(int argc, char **argv)
             st.slow = st.starved = 0; st.cmds = 0;
             mark = now; frames = 0;
         }
+        tick++;
         next += step;
         if (now < next) SDL_DelayNS(next - now);
         else if (now - next > 2 * step) next = now; /* telat lebih dari 2 frame: jangan dikejar */
