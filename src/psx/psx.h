@@ -470,6 +470,7 @@ void cpu_step_wait_muldiv(psx *p);
 /* PGXP precision through the CPU (pgxp_cpu.c): call before an instruction
  * runs, only while p->gte.pgxp is set. */
 void pgxp_cpu(psx *p, u32 instr);
+extern bool nr_pgxp_light; /* skip the CPU tracking: faster, fewer precise vertices */
 /* Primary opcodes pgxp_cpu follows (SPECIAL, ADDI, ADDIU, ANDI, COP2, LH,
  * LW, LHU, SH, SW). Other instructions need no call: a register shadow is
  * checked against the register's value, so any other write makes it stale. */

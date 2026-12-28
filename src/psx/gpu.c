@@ -21,6 +21,8 @@
 
 uint64_t nr_prof_gpu, nr_prof_spu, nr_prof_swr;
 bool nr_gpu_skip_sw = false; /* skip software rasterization when GPU replay is active */
+bool nr_pgxp_light = false;
+float nr_pgxp_far = 0.0f;       /* PGXP only up to this depth; 0 = everywhere */
 
 #define VRAM(g, x, y) ((g)->vram[(((y) & 511) << 10) | ((x) & 1023)])
 
@@ -744,6 +746,28 @@ static unsigned pgxp_triangle(psx_gpu *g, nr_rvtx o[3], const vtx *const v[3])
         if (n[i]) known++;
     }
     if (!g->pgxp->render) return known; /* widescreen only: just 3D or 2D */
+    if (nr_pgxp_far > 0.0f) {
+        /* Far away, vertices of different depths share a pixel and can be
+         * mixed up. A far vertex stays on the console's pixel (in every
+         * polygon that uses it, so no cracks); its polygon is affine. */
+        bool far_v[3] = {false, false, false}, any = false;
+        unsigned k;
+        for (i = 0; i < 3; i++)
+            for (k = 0; k < n[i]; k++)
+                if (c[i][k].w > nr_pgxp_far) far_v[i] = any = true;
+        if (any) {
+            if (known == 3) nr_pgxp_choose((const nr_pgxp_vtx (*)[NR_PGXP_CAND])c, n, pick);
+            for (i = 0; i < 3; i++) {
+                o[i].fw = 0.0f;
+                if (far_v[i] || !n[i]) continue;
+                if (known != 3 && (c[i][0].x <= (float)v[i]->x - 1.0f || c[i][0].x >= (float)v[i]->x + 1.0f ||
+                                   c[i][0].y <= (float)v[i]->y - 1.0f || c[i][0].y >= (float)v[i]->y + 1.0f)) continue;
+                o[i].fx = c[i][pick[i]].x;
+                o[i].fy = c[i][pick[i]].y;
+            }
+            return known;
+        }
+    }
     if (known == 3 && nr_pgxp_choose((const nr_pgxp_vtx (*)[NR_PGXP_CAND])c, n, pick)) {
         if (n[0] > 1 || n[1] > 1 || n[2] > 1) g->pgxp->ambiguous_resolved++;
         for (i = 0; i < 3; i++) { o[i].fx = c[i][pick[i]].x; o[i].fy = c[i][pick[i]].y; o[i].fw = c[i][pick[i]].w; }
