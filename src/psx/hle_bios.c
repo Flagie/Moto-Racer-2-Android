@@ -1172,6 +1172,9 @@ static void fn_b(psx *p, u32 n)
         int port = 0, b;
         const char *name = card_path(p, a0, &port, buf, sizeof(buf));
         u8 *m = name ? h->memcard[port] : NULL;
+        NR_INFO("card", "%s arg '%s' addr %08X -> name '%s' block %d",
+                n == 0x41 ? "format" : "erase", buf, a0, name ? name : "(path ditolak)",
+                m && name ? dir_find(m, name) : -1);
         if (!m) { ret(p, 0); break; }
         if (n == 0x41) card_format(m);
         else if ((b = dir_find(m, name)) != 0) dir_erase(m, b);
