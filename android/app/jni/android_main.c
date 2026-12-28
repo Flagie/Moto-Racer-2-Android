@@ -21,6 +21,8 @@
 #include "ui/font.h"
 
 extern int nr_ws_num, nr_ws_den; /* src/psx/gpu.c */
+extern bool nr_pgxp_light;        /* src/psx/gpu.c */
+extern float nr_pgxp_far;         /* src/psx/gpu.c */
 extern bool nr_gpu_skip_sw;      /* src/psx/gpu.c */
 static float wide_ar = 16.0f / 9.0f;
 static bool stretch;
@@ -151,6 +153,11 @@ static u16 read_gamepad(SDL_Gamepad *g)
     return m;
 }
 
+/* "Info di layar": baris pengaturan dan baris performa */
+static bool show_info;
+static char info_cfg[40], info_perf[40];
+static int info_rev;
+
 static void draw(SDL_Renderer *ren, SDL_Texture *tex, int pw, int ph, bool wide, u16 down, float fps)
 {
     int w, h, i;
@@ -182,6 +189,10 @@ static void draw(SDL_Renderer *ren, SDL_Texture *tex, int pw, int ph, bool wide,
     SDL_SetRenderDrawColor(ren, 255, 255, 255, 200);
     SDL_SetRenderScale(ren, h / 360.0f, h / 360.0f);
     SDL_RenderDebugTextFormat(ren, 12, 4, "%.0f FPS %s", fps, SDL_GetRendererName(ren)); /* pojok kiri atas */
+    if (show_info) {
+        SDL_RenderDebugText(ren, 12, 14, info_cfg);
+        SDL_RenderDebugText(ren, 12, 24, info_perf);
+    }
     SDL_SetRenderScale(ren, 1, 1);
     SDL_RenderPresent(ren);
 }
@@ -316,6 +327,9 @@ int main(int argc, char **argv)
     for (i = 1; i < argc && nargs < 24; i++) {
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
+        else if (!SDL_strcmp(argv[i], "--info")) show_info = true;
+        else if (!SDL_strcmp(argv[i], "--pgxp-light")) nr_pgxp_light = true;
+        else if (!SDL_strncmp(argv[i], "--pgxp-far=", 11)) nr_pgxp_far = (float)SDL_atoi(argv[i] + 11);
         else if (!SDL_strcmp(argv[i], "--gpu")) { gpu = true; nr_gpu_skip_sw = true; }
         else if (!SDL_strcmp(argv[i], "--log")) continue; /* sudah dipakai di atas */
         else if (!SDL_strcmp(argv[i], "--present") && i + 1 < argc) i++; /* sudah dipakai di atas */
@@ -391,6 +405,16 @@ int main(int argc, char **argv)
                     gpu ? "GPU" : "CPU", g->internal_scale, g->antialias, g->texture_filter, (int)g->true_color,
                     (int)g->pgxp, (int)g->widescreen, (double)wide_ar, (int)sharp, (int)stretch);
             NR_INFO("info", "layar=%dx%d core=%d RAM=%d MB", w, h, SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM());
+            {
+                char range[16] = "off";
+                if (g->pgxp && nr_pgxp_far > 0) SDL_snprintf(range, sizeof(range), "%d", (int)nr_pgxp_far);
+                else if (g->pgxp) SDL_strlcpy(range, "all", sizeof(range));
+                SDL_snprintf(info_cfg, sizeof(info_cfg), "%dx %.2f PGXP%s:%s F%d AA%d", g->internal_scale,
+                        (double)(g->widescreen ? wide_ar : 4.0f / 3.0f),
+                        g->pgxp && nr_pgxp_light ? "-L" : "", range, g->texture_filter,
+                        g->antialias > 1 ? g->antialias : 1);
+                NR_INFO("info", "%s", info_cfg);
+            }
             info_done = true;
         }
         t0 = SDL_GetTicksNS();
@@ -425,14 +449,19 @@ int main(int argc, char **argv)
                 pr.native_w = pr.pic_w; pr.native_h = nh;
             }
             pr.pillarbox = a.opt.gfx.widescreen && a.rec && a.rec->display.pillarbox;
-            if (h > 0 && nr_canvas_resize(&cv, 128, 16)) {
-                static int last_fps_int = -1;
+            if (h > 0 && nr_canvas_resize(&cv, 256, 32)) {
+                static int last_fps_int = -1, last_rev = -1;
                 int fps_int = (int)(fps + 0.5f);
-                if (fps_int != last_fps_int) {
+                if (fps_int != last_fps_int || info_rev != last_rev) {
                     nr_canvas_clear(&cv);
                     SDL_snprintf(text, sizeof(text), "%d FPS GPU", fps_int);
                     nr_canvas_text(&cv, 0, 0, 1, 0xFFFFFFFFu, text);
+                    if (show_info) {
+                        nr_canvas_text(&cv, 0, 11, 1, 0xFFFFFFFFu, info_cfg);
+                        nr_canvas_text(&cv, 0, 22, 1, 0xFFFFFFFFu, info_perf);
+                    }
                     last_fps_int = fps_int;
+                    last_rev = info_rev;
                     pr.overlay_unchanged = false;
                 } else {
                     pr.overlay_unchanged = true;
@@ -440,8 +469,8 @@ int main(int argc, char **argv)
                 pr.overlay = &cv;
                 pr.overlay_x = (12 * h) / 360;
                 pr.overlay_y = (4 * h) / 360;
-                pr.overlay_w = (128 * h) / 360;
-                pr.overlay_h = (16 * h) / 360;
+                pr.overlay_w = (256 * h) / 360;
+                pr.overlay_h = (32 * h) / 360;
             }
             t3 = SDL_GetTicksNS();
             vb.present(&vb, &pr);
@@ -478,6 +507,9 @@ int main(int argc, char **argv)
         if (++frames == 60) {
             double secs = (double)(now - mark) / 1e9;
             fps = (float)(60.0 / secs);
+            SDL_snprintf(info_perf, sizeof(info_perf), "game %.0f emu %.1fms lambat %d",
+                    (double)(a.p->gpu.flips - st.flips) / secs, AVG_MS(st.emu), st.slow);
+            info_rev++;
             NR_INFO("perf", "%.1f fps | game %.1f fps | rata/maks ms: emu %.1f/%.1f gambar %.1f/%.1f tampil %.1f/%.1f total %.1f/%.1f | lambat %d/60 | prim %llu cmd %llu per frame | audio kosong %d",
                     fps, (double)(a.p->gpu.flips - st.flips) / secs,
                     AVG_MS(st.emu), MAX_MS(st.emu), AVG_MS(st.img), MAX_MS(st.img),
