@@ -31,6 +31,7 @@ public class GameActivity extends SDLActivity {
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes(); // isi area notch
         lp.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         getWindow().setAttributes(lp);
+        if (android.os.Build.VERSION.SDK_INT >= 24) getWindow().setSustainedPerformanceMode(true);
         // sembunyikan bar sistem langsung, jangan tunggu SDL (mencegah layar melar belakangan)
         getWindow().getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
                 | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
