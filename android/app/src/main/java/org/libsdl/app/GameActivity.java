@@ -73,7 +73,7 @@ public class GameActivity extends SDLActivity {
         if (api > 0) { a.add("--present"); a.add(api == 1 ? "opengles2" : "vulkan"); }
         if (p.getInt("gpu", 1) == 1) a.add("--gpu"); // bawaan: GPU
         if (p.getInt("cpu", 0) == 1) { a.add("--overclock"); a.add("2"); }
-        if (p.getInt("fps30", 0) == 1) a.add("--fps30"); // layar 30 fps
+        if (p.getInt("fps30", 1) == 1) a.add("--fps30"); // layar 30 fps
         if (getSharedPreferences("rumble", MODE_PRIVATE).getInt("debug_log", 1) == 1) a.add("--log");
         return a.toArray(new String[0]);
     }
