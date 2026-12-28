@@ -724,7 +724,7 @@ static u32 file_open(psx *p, u32 name_addr, u32 mode)
     if (i == N_CARD_FD) return 0xFFFFFFFFu;
     b = dir_find(m, name);
     if (mode & 0x200) {             /* create: fails if the file exists */
-        if (b) return 0xFFFFFFFFu;
+        if (b) { NR_INFO("card", "open %s mode %08X -> already exists", name, mode); return 0xFFFFFFFFu; }
         b = dir_create(m, name, (int)(mode >> 16));
         if (b) h->memcard_dirty[port] = true;
     }
@@ -1176,6 +1176,7 @@ static void fn_b(psx *p, u32 n)
         else if ((b = dir_find(m, name)) != 0) dir_erase(m, b);
         else { ret(p, 0); break; }
         h->memcard_dirty[port] = true;
+        NR_INFO("card", "%s %s", n == 0x41 ? "format" : "erase", buf);
         ret(p, 1);
         break;
     }
@@ -1186,9 +1187,13 @@ static void fn_b(psx *p, u32 n)
         nr_strlcpy(h->find_pat, *name ? name : "*", sizeof(h->find_pat));
         h->find_next = 1;
         ret(p, file_find(p, a1));
+        NR_INFO("card", "firstfile %s -> %s", buf, R(p, V0) ? "found" : "none");
         break;
     }
-    case 0x43: ret(p, file_find(p, a0)); break; /* nextfile(direntry) */
+    case 0x43: /* nextfile(direntry) */
+        ret(p, file_find(p, a0));
+        NR_INFO("card", "nextfile -> %s", R(p, V0) ? "found" : "none");
+        break;
     case 0x38: psx_halt(p, "the game called exit(%d)", (int)a0); break;
     case 0x3F: { char s[512]; psx_ram_strcpy_out(p, a0, s, sizeof(s)); tty_out(p, s); tty_out(p, "\n"); ret(p, 0); break; }
     case 0x4A: h->pad_enable = a0 != 0; ret(p, 0); break;  /* InitCARD2(pad_enable) */
