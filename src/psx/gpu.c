@@ -720,10 +720,19 @@ static void pgxp_sort_frame(psx_gpu *g, nr_rlist *l)
                 if (r->v[k].fx > hi) hi = r->v[k].fx;
             }
             float anchor = (float)r->clip_x1 + width * 0.5f;
-            if (nr_ws_hud_corners) {
+            if (nr_ws_hud_corners && n3d >= 100u && covered < 0.5f) {
+                float height = (float)(r->clip_y2 - r->clip_y1 + 1);
                 float mid = (lo + hi) * 0.5f;
-                if (mid < (float)r->clip_x1 + width * 0.25f) anchor = (float)r->clip_x1;
-                else if (mid > (float)r->clip_x1 + width * 0.75f) anchor = (float)r->clip_x1 + width;
+                float midy = (r->v[0].fy + r->v[1].fy + (n > 2 ? r->v[2].fy : r->v[1].fy)) / (float)n;
+                float relx = (mid - (float)r->clip_x1) / width;
+                float rely = height > 0.0f ? (midy - (float)r->clip_y1) / height : 0.5f;
+                if (rely < 0.25f) {
+                    if (relx < 0.48f) anchor = (float)r->clip_x1;
+                    else if (relx > 0.52f) anchor = (float)r->clip_x1 + width;
+                } else if (rely > 0.55f) {
+                    if (relx < 0.35f) anchor = (float)r->clip_x1;
+                    else if (relx > 0.65f) anchor = (float)r->clip_x1 + width;
+                }
             }
             if (r->flags & RF_BILLBOARD) {
                 /* keep HUD sprites aligned with the rest of the screen in widescreen */
