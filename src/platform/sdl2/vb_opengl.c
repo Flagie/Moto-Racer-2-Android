@@ -673,7 +673,9 @@ static bool gl_init(nr_vbackend *b, void *window, const nr_gfx_settings *s, char
     d->rp.single_pass_semi = d->has_fbf;
     d->ops.ctx = d;
     d->ops.draw = diag_draw; d->ops.upload = diag_upload; d->ops.fill = diag_fill; d->ops.copy = diag_copy; d->ops.refresh = diag_refresh;
-    d->ops.upload_read = diag_upload_read;
+    /* upload_read dimatikan (uji): TexSubImage2D ke salinan baca yang sedang
+     * dipakai GPU diduga macet; replay memakai salinan lewat refresh */
+    d->ops.upload_read = NULL; (void)diag_upload_read;
     nr_sdl_gl_size(d->win, &d->win_w, &d->win_h);
     if (!gl_configure(b, nr_gfx_fit(s, b->max_vram_scale, &fit))) { snprintf(err, n, "initial settings not supported (texture size limit %d)", d->max_tex); return false; }
     return true;
