@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 /** Menu awal: pilih disc, bahasa, lalu MAIN. */
 public class LauncherActivity extends Activity {
     private static final int PICK = 1;
+    private static final int PICK_FOLDER = 7001;
     private boolean importing, settings;
     private int tab;
     private static final int SAVE_OUT = 2, SAVE_IN = 3, LOG_OUT = 4;
@@ -380,22 +381,56 @@ public class LauncherActivity extends Activity {
     }
 
     private void pick() {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("*/*");
-        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); // .cue + semua .bin sekaligus
-        startActivityForResult(i, PICK);
+        String[] items = {
+            t("Choose folder (automatic)", "Pilih folder (otomatis)"),
+            t("Choose files", "Pilih file") };
+        new android.app.AlertDialog.Builder(this).setTitle("Disc image").setItems(items, (d, which) -> {
+            if (which == 0) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER);
+            else pickFiles();
+        }).show();
     }
 
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        if (result != RESULT_OK || data == null) return;
-        if (request != PICK) { transfer(request, data.getData()); return; }
-        final java.util.List<Uri> uris = new java.util.ArrayList<>();
-        android.content.ClipData clip = data.getClipData();
-        if (clip != null) for (int k = 0; k < clip.getItemCount(); k++) uris.add(clip.getItemAt(k).getUri());
-        else if (data.getData() != null) uris.add(data.getData());
-        if (uris.isEmpty()) return;
+    /** Cari .cue / .bin di folder yang diizinkan (tanpa subfolder). */
+    private void scanFolder(Uri tree) {
+        java.util.List<Uri> cues = new java.util.ArrayList<>(), bins = new java.util.ArrayList<>(),
+                others = new java.util.ArrayList<>();
+        java.util.List<String> cueNames = new java.util.ArrayList<>();
+        Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(
+                tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+        try (android.database.Cursor c = getContentResolver().query(children, new String[] {
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                Uri u = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0));
+                String name = c.getString(1) == null ? "" : c.getString(1);
+                String low = name.toLowerCase(java.util.Locale.ROOT);
+                if (low.endsWith(".cue")) { cues.add(u); cueNames.add(name); }
+                else {
+                    others.add(u);
+                    if (low.endsWith(".bin")) bins.add(u);
+                }
+            }
+        } catch (Exception e) {
+            toast(t("Cannot read the folder", "Folder tidak bisa dibaca"));
+            return;
+        }
+        if (cues.size() == 1) {
+            others.add(cues.get(0));
+            startImport(others);
+        } else if (cues.size() > 1) {
+            new android.app.AlertDialog.Builder(this).setTitle(t("Choose a disc", "Pilih disc"))
+                    .setItems(cueNames.toArray(new String[0]), (d, which) -> {
+                        others.add(cues.get(which));
+                        startImport(others);
+                    }).show();
+        } else if (bins.size() == 1) {
+            startImport(bins);
+        } else {
+            toast(t("No .cue or single .bin in this folder", "Tidak ada .cue atau satu .bin di folder ini"));
+        }
+    }
+
+    private void startImport(java.util.List<Uri> uris) {
         importing = true;
         build();
         new Thread(() -> {
@@ -406,6 +441,27 @@ public class LauncherActivity extends Activity {
                 if (error != null) toast(error);
             });
         }).start();
+    }
+
+    private void pickFiles() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); // .cue + semua .bin sekaligus
+        startActivityForResult(i, PICK);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (result != RESULT_OK || data == null) return;
+        if (request == PICK_FOLDER) { scanFolder(data.getData()); return; }
+        if (request != PICK) { transfer(request, data.getData()); return; }
+        final java.util.List<Uri> uris = new java.util.ArrayList<>();
+        android.content.ClipData clip = data.getClipData();
+        if (clip != null) for (int k = 0; k < clip.getItemCount(); k++) uris.add(clip.getItemAt(k).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty()) return;
+        startImport(uris);
     }
 
     private String nameOf(Uri uri) {
