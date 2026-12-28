@@ -232,7 +232,7 @@ static bool import_disc(SDL_Renderer *ren, const char *home, const char *cue)
     size_t n;
     bool ok = true;
 
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "MR2 Tes Boot",
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Moto Racer 2",
         "Pilih file .bin disc Moto Racer 2 (PS1) milik kamu.", NULL);
     SDL_SetAtomicInt(&picked, 0);
     picked_path[0] = 0;
@@ -302,7 +302,7 @@ int main(int argc, char **argv)
     home = ".";
     SDL_strlcpy(disc, argc > 1 ? argv[1] : "disc/game.cue", sizeof(disc));
 #endif
-    win = SDL_CreateWindow("MR2 Tes Boot", 960, 540, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_OPENGL);
+    win = SDL_CreateWindow("Moto Racer 2", 960, 540, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_OPENGL);
     /* API penampil gambar dari menu; kalau HP tidak mendukung, pakai otomatis */
     for (i = 1; i + 1 < argc; i++)
         if (!SDL_strcmp(argv[i], "--present")) api = argv[i + 1];
@@ -311,7 +311,7 @@ int main(int argc, char **argv)
     if (!ren) { SDL_Quit(); return 1; }
 #ifdef __ANDROID__
     if (!SDL_GetPathInfo(disc, NULL) && !import_disc(ren, home, disc)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MR2 Tes Boot", "Disc belum dipilih atau bukan file .bin yang valid. Buka lagi untuk mencoba.", NULL);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Moto Racer 2", "Disc belum dipilih atau bukan file .bin yang valid. Buka lagi untuk mencoba.", NULL);
         SDL_Quit();
         return 1;
     }
@@ -342,7 +342,7 @@ int main(int argc, char **argv)
         else args[nargs++] = argv[i];
     }
     if (!nr_options_parse(&a.opt, nargs, args) || !nr_app_start(&a)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "MR2 Tes Boot", "Game gagal dimulai: disc tidak cocok atau rusak. Buka lagi untuk memilih disc.", NULL);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Moto Racer 2", "Game gagal dimulai: disc tidak cocok atau rusak. Buka lagi untuk memilih disc.", NULL);
 #ifdef __ANDROID__
         SDL_RemovePath(disc); /* supaya bisa memilih ulang */
 #endif
