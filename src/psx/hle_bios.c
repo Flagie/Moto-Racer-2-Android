@@ -512,7 +512,7 @@ static bool card_queue(psx *p, int kind, u32 port, u32 sector, u32 addr)
         if (h->card_q[i].port == (int)((port >> 4) & 1)) { NR_DBG("card", "port %02X busy", port); return false; }
     if (h->card_qn >= 8) { NR_WARN("card", "operation queue full"); return false; }
     o = &h->card_q[h->card_qn++];
-    NR_DBG("card", "%s port %02X sector %u buffer %08X", kind == 1 ? "read" : kind == 2 ? "write" : kind == 3 ? "info" : "load", port, sector, addr);
+    NR_INFO("card", "%s port %02X sector %u buffer %08X", kind == 1 ? "read" : kind == 2 ? "write" : kind == 3 ? "info" : "load", port, sector, addr);
     memset(o, 0, sizeof(*o));
     o->kind = kind;
     o->port = (port >> 4) & 1;
@@ -544,6 +544,7 @@ static bool card_queue(psx *p, int kind, u32 port, u32 sector, u32 addr)
 static void card_finish(psx *p, card_op *o, bool bu, u32 spec)
 {
     psx_hle *h = p->hle;
+    NR_INFO("card", "done port %d kind %d sector %u spec %04X new %d", o->port, o->kind, o->sector, spec, h->card_new[o->port]);
     h->card_status[o->port] = spec == 0x0004 || spec == 0x2000 ? 0x01 : spec == 0x0100 ? 0x11 : 0x21;
     if (bu) deliver_event(p, 0xF4000001u, spec);
     deliver_event(p, 0xF0000011u, spec);
@@ -724,7 +725,7 @@ static u32 file_open(psx *p, u32 name_addr, u32 mode)
     if (i == N_CARD_FD) return 0xFFFFFFFFu;
     b = dir_find(m, name);
     if (mode & 0x200) {             /* create: fails if the file exists */
-        if (b) { NR_INFO("card", "open %s mode %08X -> already exists", name, mode); return 0xFFFFFFFFu; }
+        if (b) { NR_INFO("card", "open %s mode %08X -> already exists", name, mode); hle_dump_state(p); return 0xFFFFFFFFu; }
         b = dir_create(m, name, (int)(mode >> 16));
         if (b) h->memcard_dirty[port] = true;
     }
@@ -1551,6 +1552,10 @@ void hle_dump_state(psx *p)
         if (RAM32(p, a + 4))
             NR_INFO("hle", "  ev %d class=%08X spec=%04X status=%04X mode=%04X fn=%08X", i, RAM32(p, a), RAM32(p, a + 8),
                     RAM32(p, a + 4), RAM32(p, a + 0xC), RAM32(p, a + 0x10));
+    }
+    for (i = 0x30; i < 0x60; i++) {          /* BIOS functions the game replaced */
+        u32 t = RAM32(p, 0x80000000u | (K_BTAB + (u32)i * 4));
+        if (i != 0x5B && t != (0x80000000u | (K_BSTUB + (u32)i * 12))) NR_INFO("hle", "  B(%02X) replaced by game: %08X", i, t);
     }
     for (i = 0; i < 256; i++) if (h->calls_a[i]) NR_INFO("hle", "  A(%02X) %-14s x%llu", i, a_name((u32)i) ? a_name((u32)i) : "?", (unsigned long long)h->calls_a[i]);
     for (i = 0; i < 256; i++) if (h->calls_b[i]) NR_INFO("hle", "  B(%02X) %-14s x%llu", i, b_name((u32)i) ? b_name((u32)i) : "?", (unsigned long long)h->calls_b[i]);
