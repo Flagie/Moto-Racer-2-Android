@@ -1,73 +1,82 @@
-name: Build APK
+name: Ekstrak ZIP
 
+# Upload file .zip (nama bebas) ke halaman utama repo: isinya dipasang,
+# zipnya dihapus, lalu APK dibuild.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
+    paths: ['*.zip']
   workflow_dispatch:
 
 permissions:
   contents: write
+  actions: write
+
+concurrency:
+  group: update-zip
 
 jobs:
-  apk:
+  pasang:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '17'
+          ref: main
 
-      - name: Pasang NDK dan CMake
+      - name: Periksa dan ekstrak zip
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "ndk;27.2.12479018" "cmake;3.22.1" "build-tools;35.0.0"
+          cat > "$RUNNER_TEMP/pasang.py" <<'PY'
+          import glob, posixpath, stat, sys, zipfile
 
-      - name: Atur versi otomatis
-        run: |
-          G=android/app/build.gradle
-          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" "$G"
-          grep -E "versionCode|versionName" "$G"
+          FOLDERS = {'android', 'cmake', 'docs', 'mods', 'packaging', 'scripts', 'src', 'tests', '.github'}
+          BLOCKED = ('.bin', '.cue', '.iso', '.img', '.chd', '.pbp', '.mcr', '.mcd',
+                     '.jks', '.keystore', '.p12')
 
-      - name: Build APK
-        working-directory: android
-        run: bash ./gradlew assembleDebug --no-daemon --stacktrace
+          zips = sorted(glob.glob('*.zip'))
+          if not zips:
+              print('Tidak ada ZIP')
+          plan = []
+          # periksa semua dulu: kalau satu isi ditolak, tidak ada yang dipasang
+          for name in zips:
+              z = zipfile.ZipFile(name)
+              files = [i for i in z.infolist() if not i.is_dir()]
+              # ZIP yang dibungkus satu folder: ambil isinya
+              tops = {i.filename.split('/')[0] for i in files}
+              wrapped = (len(tops) == 1 and not (tops & FOLDERS)
+                         and all('/' in i.filename for i in files))
+              for info in files:
+                  path = info.filename
+                  parts = path.split('/')
+                  if (path.startswith('/') or '\\' in path or '..' in parts or '.git' in parts
+                          or path.lower().endswith(BLOCKED)
+                          or stat.S_ISLNK(info.external_attr >> 16)):
+                      sys.exit(f'{name}: ditolak: {path}')
+                  if wrapped:
+                      path = posixpath.join(*parts[1:])
+                  if path.split('/')[0] == '.github':
+                      print(f'{name}: dilewati (token tidak boleh mengubah workflow): {path}')
+                      continue
+                  plan.append((z, info, path))
+          for z, info, path in plan:
+              info.filename = path
+              z.extract(info)
+              print(path)
+          PY
+          python3 "$RUNNER_TEMP/pasang.py"
 
-      - name: Tanda tangani dengan kunci tetap
-        env:
-          KUNCI: ${{ secrets.KUNCI_APK }}
-        run: |
-          if [ -z "$KUNCI" ]; then
-            echo "::warning::Secret KUNCI_APK belum diisi, APK memakai kunci debug sementara"
-            exit 0
-          fi
-          echo "$KUNCI" | base64 -d > "$RUNNER_TEMP/kunci.p12"
-          SIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
-          "$SIGNER" sign --ks "$RUNNER_TEMP/kunci.p12" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android "$APK"
-          "$SIGNER" verify --print-certs "$APK"
-          rm "$RUNNER_TEMP/kunci.p12"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Moto Racer 2(Flagie)-v1.${{ github.run_number }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
-      - name: Terbitkan di Releases
-        if: github.ref == 'refs/heads/main'
+      - name: Simpan ke repo lalu build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="mr2-v1.0.${{ github.run_number }}"
-          APK="Moto-Racer-2-Flagie-v1.0.${{ github.run_number }}.apk"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$APK"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Moto Racer 2(Flagie) v1.0.${{ github.run_number }}" --generate-notes --latest
-          fi
+          shopt -s nullglob
+          ZIPS=(*.zip)
+          [ ${#ZIPS[@]} -eq 0 ] && exit 0
+          rm -f -- "${ZIPS[@]}"
+          git config user.name "Flagie"
+          git config user.email "95110667+Flagie@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "Tidak ada perubahan"; exit 0; fi
+          git commit -q -m "Ekstrak ZIP: ${ZIPS[*]}"
+          git push
+          gh workflow run build-apk.yml --ref main
