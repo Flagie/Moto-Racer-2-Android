@@ -252,6 +252,7 @@ typedef struct {
     s16 scale[64];
     bool dma_in_enabled, dma_out_enabled;
     u32 param_buf[64]; u32 param_pos, param_need;
+    u32 decodes;            /* jumlah frame video yang di-decode (dipakai FreeSync) */
 } psx_mdec;
 
 /* ----------------------------------------------------------------- SIO --- */

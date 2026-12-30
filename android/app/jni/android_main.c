@@ -166,7 +166,7 @@ static u16 read_gamepad(SDL_Gamepad *g)
 /* "Info di layar": baris pengaturan dan baris performa */
 static bool show_info;
 static char info_cfg[40], info_perf[40];
-static int info_rev;
+static int info_rev, shown_rev = -1;
 
 static void draw(SDL_Renderer *ren, SDL_Texture *tex, int pw, int ph, bool wide, u16 down, float fps)
 {
@@ -338,12 +338,19 @@ int main(int argc, char **argv)
     nr_options_default(&a.opt);
     args[0] = "nrengine"; args[1] = disc;
     bool fps30 = false;   /* gambar layar tiap 2 frame; emulasi tetap 60 */
+    bool freesync = false; /* present adaptif: lewati frame duplikat */
+    bool has_presented = false, last_pillar = false;
+    u64 last_flips = 0, last_prims = 0;
+    u32 last_mdec = 0;
+    int last_win_w = -1, last_win_h = -1;
+    unsigned since_flip = 0, skip_pres = 0, skip_streak = 0;
     unsigned tick = 0;
     unsigned shown = 0;   /* gambar yang benar-benar ditampilkan */
     for (i = 1; i < argc && nargs < 24; i++) {
         if (!SDL_strcmp(argv[i], "--sharp")) sharp = true; /* khusus Android */
         else if (!SDL_strcmp(argv[i], "--stretch")) stretch = true;
         else if (!SDL_strcmp(argv[i], "--fps30")) fps30 = true; /* khusus Android */
+        else if (!SDL_strcmp(argv[i], "--freesync")) freesync = true; /* present adaptif */
         else if (!SDL_strcmp(argv[i], "--info")) show_info = true;
         else if (!SDL_strcmp(argv[i], "--pgxp-light")) nr_pgxp_light = true;
         else if (!SDL_strncmp(argv[i], "--pgxp-far=", 11)) nr_pgxp_far = (float)SDL_atoi(argv[i] + 11);
@@ -406,7 +413,7 @@ int main(int argc, char **argv)
         while (SDL_PollEvent(&e)) {
             if (e.type == SDL_EVENT_QUIT) run = false;
             else if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) { NR_INFO("app", "ke latar belakang (frame %u)", (unsigned)a.frame); hle_flush_memcards(a.p); hle_dump_state(a.p); /* ringkasan panggilan BIOS */ }
-            else if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) NR_INFO("app", "kembali ke layar (frame %u)", (unsigned)a.frame);
+            else if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) { NR_INFO("app", "kembali ke layar (frame %u)", (unsigned)a.frame); has_presented = false; }
             else if (e.type == SDL_EVENT_GAMEPAD_ADDED && !pad) pad = SDL_OpenGamepad(e.gdevice.which);
             else if (e.type == SDL_EVENT_GAMEPAD_REMOVED && pad && e.gdevice.which == SDL_GetGamepadID(pad)) { SDL_CloseGamepad(pad); pad = NULL; }
         }
@@ -457,6 +464,8 @@ int main(int argc, char **argv)
         if (au && n && SDL_GetAudioStreamQueued(au) < 44100 * 4 * 15 / 100) SDL_PutAudioStreamData(au, pcm, (int)n * 4);
 
         t2 = SDL_GetTicksNS();
+        if (a.p->gpu.flips != last_flips) since_flip = 0;
+        else if (since_flip < 1000) since_flip++;
         if (gpu) {
             nr_vpresent pr;
             char text[32];
@@ -479,10 +488,18 @@ int main(int argc, char **argv)
                 pr.native_w = pr.pic_w; pr.native_h = nh;
             }
             pr.pillarbox = a.opt.gfx.widescreen && a.rec && a.rec->display.pillarbox;
+            /* FreeSync: tampilkan hanya kalau ada yang baru */
+            bool need_present = !freesync || !has_presented || (a.rec && a.rec->display.rgb24) ||
+                                (since_flip >= 10 && skip_streak >= 1) || /* minimal ~30 di layar diam */
+                                a.p->mdec.decodes != last_mdec || a.p->gpu.flips != last_flips ||
+                                w != last_win_w || h != last_win_h || pr.pillarbox != last_pillar ||
+                                info_rev != shown_rev ||
+                                (skip_streak >= 15 && a.p->gpu.prims != last_prims);
+            bool do_present = need_present && !(fps30 && (tick & 1));
             if (h > 0 && nr_canvas_resize(&cv, 256, 32)) {
-                static int last_fps_int = -1, last_rev = -1;
+                static int last_fps_int = -1;
                 int fps_int = (int)(fps + 0.5f);
-                if (!(fps30 && (tick & 1)) && (fps_int != last_fps_int || info_rev != last_rev)) {
+                if (do_present && (fps_int != last_fps_int || info_rev != shown_rev)) {
                     nr_canvas_clear(&cv);
                     SDL_snprintf(text, sizeof(text), "%d FPS GPU", fps_int);
                     nr_canvas_text(&cv, 0, 0, 1, 0xFFFFFFFFu, text);
@@ -491,7 +508,7 @@ int main(int argc, char **argv)
                         nr_canvas_text(&cv, 0, 22, 1, 0xFFFFFFFFu, info_perf);
                     }
                     last_fps_int = fps_int;
-                    last_rev = info_rev;
+                    shown_rev = info_rev;
                     pr.overlay_unchanged = false;
                 } else {
                     pr.overlay_unchanged = true;
@@ -514,10 +531,25 @@ int main(int argc, char **argv)
                 }
             }
             t3 = SDL_GetTicksNS();
-            if (!(fps30 && (tick & 1))) { vb.present(&vb, &pr); shown++; }
+            if (do_present) {
+                vb.present(&vb, &pr);
+                shown++;
+                has_presented = true; skip_streak = 0;
+                last_flips = a.p->gpu.flips; last_prims = a.p->gpu.prims; last_mdec = a.p->mdec.decodes;
+                last_win_w = w; last_win_h = h; last_pillar = pr.pillarbox;
+            } else if (!need_present) {
+                skip_pres++; skip_streak++;
+            }
         } else {
+        bool pillar_now = a.opt.gfx.widescreen && a.rec && a.rec->display.pillarbox;
+        bool need_present = !freesync || !has_presented || (a.rec && a.rec->display.rgb24) ||
+                            (since_flip >= 10 && skip_streak >= 1) ||
+                            a.p->mdec.decodes != last_mdec || a.p->gpu.flips != last_flips ||
+                            w != last_win_w || h != last_win_h || pillar_now != last_pillar ||
+                            (skip_streak >= 15 && a.p->gpu.prims != last_prims);
+        bool do_present = need_present && !(fps30 && (tick & 1));
         px = nr_app_picture(&a, &pw, &ph, &nh);
-        if (px && pw > 0 && ph > 0) {
+        if (do_present && px && pw > 0 && ph > 0) {
             if (pw > tw || ph > th) {
                 if (tex) SDL_DestroyTexture(tex);
                 tw = pw > 1024 ? pw : 1024; th = ph > 512 ? ph : 512;
@@ -526,9 +558,14 @@ int main(int argc, char **argv)
             if (tex) { SDL_Rect r = { 0, 0, pw, ph }; SDL_UpdateTexture(tex, &r, px, pw * 4); SDL_SetTextureScaleMode(tex, sharp ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR); }
         }
         t3 = SDL_GetTicksNS();
-        if (!(fps30 && (tick & 1))) {
+        if (do_present) {
             draw(ren, tex, pw, ph, a.opt.gfx.widescreen && !(a.rec && a.rec->display.pillarbox), down, fps);
             shown++;
+            has_presented = true; skip_streak = 0;
+            last_flips = a.p->gpu.flips; last_prims = a.p->gpu.prims; last_mdec = a.p->mdec.decodes;
+            last_win_w = w; last_win_h = h; last_pillar = pillar_now;
+        } else if (!need_present) {
+            skip_pres++; skip_streak++;
         }
         }
 
@@ -555,6 +592,8 @@ int main(int argc, char **argv)
             SDL_snprintf(info_perf, sizeof(info_perf), "game %.0f emu %.1fms lambat %d",
                     (double)(a.p->gpu.flips - st.flips) / secs, AVG_MS(st.emu), st.slow);
             info_rev++;
+            if (freesync) NR_INFO("adaptif", "present dilewati %u/60", skip_pres);
+            skip_pres = 0;
             {
                 static u32 last_sectors;
                 u32 now_sectors = (u32)a.p->cd.sectors_read;

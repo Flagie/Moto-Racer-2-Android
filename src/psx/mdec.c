@@ -189,6 +189,7 @@ static void push_out(psx_mdec *m, u32 v)
 static void run_decode(psx *p)
 {
     psx_mdec *m = &p->mdec;
+    m->decodes++;
     u32 depth = (m->cmd >> 27) & 3;
     bool sign = (m->cmd >> 26) & 1;
     u32 bit15 = ((m->cmd >> 25) & 1) ? 0x8000u : 0;
